@@ -2478,7 +2478,7 @@ def save_multi_maplibre(
     // server if I call a city like with nolegend url .../boston/nolegend I
     // want the legend to be completely collapsed on map start... I want to
     // start only with the icon and no legend and no layercontrol visible."
-    // `nolegend` isn't a real query param/file extension nginx can route
+    // `nolegend` isn't a real query param/file extension a web server can route
     // specially without a server config change -- detected instead as a
     // path segment (works with the `nolegend/` sibling-directory copy this
     // page gets deployed under, mirroring the same `combined_map.html`

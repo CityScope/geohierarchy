@@ -106,7 +106,7 @@ def test_build_h3_grid_chunked_writes_one_file_per_tile(tmp_path):
 
 def test_build_h3_grid_chunked_matches_unchunked_h3_ops_to_gdf(tmp_path):
     """Per-tile geometry/attributes are identical to building the whole grid in one shot."""
-    from UrbanAccessAnalyzer import h3_ops
+    h3_ops = pytest.importorskip("UrbanAccessAnalyzer").h3_ops   # optional: only needed for this cross-check
 
     tiles = _synthetic_grid()
     df = _grid_table(tiles)
