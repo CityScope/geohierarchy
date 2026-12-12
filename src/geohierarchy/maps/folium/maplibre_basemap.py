@@ -94,7 +94,8 @@ class MapLibreBasemap(MacroElement):
         """
     )
 
-    def __init__(self, style: str, attribution: str = "", pane: str = "tilePane"):
+    def __init__(self, style: str, attribution: str = "", pane: str = "tilePane") -> None:
+        """Create a MapLibre vector basemap layer from a style URL."""
         super().__init__()
         self._name = "MapLibreBasemap"
         self.style = style

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>__PY_0__</title>
+  <link rel="stylesheet" href="__PY_1__">
+  <script src="__PY_2__"></script>
+  <script src="__PY_3__"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; }
+    #map { width: 100%; height: 100%; }
+    #layer-switcher {
+      position: absolute; top: 10px; right: 10px; z-index: 5;
+      background: white; padding: 8px 10px; border-radius: 4px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3); font: 12px sans-serif;
+      max-height: 90vh; overflow-y: auto; width: 220px;
+    }
+    #layer-switcher-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px;
+    }
+    #layer-switcher-toggle {
+      border: 1px solid #ccc; background: #f4f4f4; border-radius: 3px;
+      font: 11px sans-serif; padding: 2px 6px; cursor: pointer;
+    }
+    #layer-switcher-toggle:hover, #layer-controls-toggle:hover { background: #e8e8e8; }
+    #layer-controls-toggle { border: 1px solid #ccc; background: #f4f4f4; border-radius: 3px; font: 11px sans-serif; padding: 2px 6px; cursor: pointer; }
+    #layer-switcher.legend-collapsed { padding: 4px; width: auto !important; }
+    #layer-switcher.legend-collapsed #layer-controls-toggle { display: none; }
+    #layer-switcher-body { margin-top: 6px; }
+    #layer-switcher-body.collapsed { display: none; }
+    #legend-slot:empty { display: none; }
+    /* 2026-09-29, explicit user request: a "/nolegend" URL should start
+       with ONLY the toggle icon visible -- neither the legend nor the
+       layer control -- collapsing both together as one unit, not just the
+       existing layer-control-only toggle. */
+    #layer-switcher.legend-collapsed #legend-slot { display: none; }
+    /* 2026-09-29, explicit user request ("no legend title text Legend
+       beside the legend emoji when legend is closed"): the "Legend"
+       `<strong>` title next to the toggle button is only meaningful once
+       there's a panel open to title -- collapsed, only the emoji icon
+       should remain. */
+    #layer-switcher.legend-collapsed #layer-switcher-head strong { display: none; }
+    .maplibregl-popup-content table { font-size: 12px; }
+  </style>
+</head>
+<body>
+  __PY_4__
+  <div id="map"></div>
+  <div id="layer-switcher">
+    <div id="layer-switcher-head">
+      <strong>Legend</strong>
+      <span style="display:flex;gap:4px;align-items:center;">
+        <button id="layer-controls-toggle" type="button" title="Hide the controls (keep the legend)" onclick="window.__layerPanel('controls')">&#9652;</button>
+        <button id="layer-switcher-toggle" type="button" title="Hide the legend" onclick="window.__layerPanel('legend')">&#10005;</button>
+      </span>
+    </div>
+    <div id="legend-slot"><!--LEGEND_PLACEHOLDER--></div>
+    <div id="layer-switcher-body">
+      <strong>Layers</strong><br>
+      __PY_5__
+      __PY_6__
+      <!-- 2026-09-01 (explicit user request: "the opacity slider for
+           hexagons/census/circles to be just below the selector between
+           hexagons census circles") -- `style_controls_html` (circle-size-by,
+           the flat hex/circle/census opacity slider, opacity-by-field,
+           contrast) moved to sit directly under the shape radios above,
+           instead of after the streets/development overlay checkboxes and
+           the basemap switcher. -->
+      __PY_7__
+      __PY_8__
+      __PY_9__
+    </div>
+  </div>
+  <script>
+    // 2026-09-29, explicit user request: "I want a new option on the
+    // server if I call a city like with nolegend url .../boston/nolegend I
+    // want the legend to be completely collapsed on map start... I want to
+    // start only with the icon and no legend and no layercontrol visible."
+    // `nolegend` isn't a real query param/file extension a web server can route
+    // specially without a server config change -- detected instead as a
+    // path segment (works with the `nolegend/` sibling-directory copy this
+    // page gets deployed under, mirroring the same `combined_map.html`
+    // per-directory-index workaround already in use) or a `?nolegend`
+    // query string (always works, no extra deployed copy needed).
+    (function() {
+      var path = window.location.pathname || '';
+      var isNoLegend = /(^|[/])nolegend([/]|$)/.test(path) || /[?&]nolegend(=|&|$)/.test(window.location.search || '');
+      if (!isNoLegend) return;
+      var wrap = document.getElementById('layer-switcher');
+      var body = document.getElementById('layer-switcher-body');
+      var toggle = document.getElementById('layer-switcher-toggle');
+      if (wrap && body && toggle) {
+        body.classList.add('collapsed');
+        wrap.classList.add('legend-collapsed');
+        toggle.innerHTML = '&#x1F5FA;&#xFE0F;';
+      }
+    })();
+    /*__LAYER_PANEL__*/
+  </script>
+  __PY_10__
+  <script>
+    const protocol = new pmtiles.Protocol();
+    maplibregl.addProtocol('pmtiles', protocol.tile);
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: __PY_11__,
+      center: __PY_12__,
+      zoom: __PY_13__,
+      maxZoom: 24,
+      // Slightly higher render resolution than the device default (sharper lines / text / icons).
+      pixelRatio: Math.min(3, Math.max(1.5, (window.devicePixelRatio || 1) * 1.25)),
+      // The OSM/OpenMapTiles attribution is added below as a compact (collapsed, click to expand) control.
+      attributionControl: false,
+    });
+    window.__map = map;
+    // Exposed on `window` (2026-09-01, for `code.combined_map`'s zoom-based
+    // overview<->city auto-switch): `const map` alone is only reachable
+    // from code inside this same `<script>` block. The combined page reads
+    // a per-city `map.html`'s live zoom via same-origin
+    // `iframe.contentWindow.__mainMap.getZoom()`/`.on('zoomend', ...)` to
+    // know when to drop back to its own all-cities overview map.
+    window.__mainMap = map;
+    // 2026-09-06, explicit user request -- `code.combined_map` reads this
+    // (regex-parsed straight out of the saved HTML, same as `zoom: N`
+    // above) as the zoom threshold for dropping back to the all-cities
+    // overview when zooming out of this city; see `_bbox_fit_zoom`'s
+    // `pad_factor` comment for why it's deliberately much lower than the
+    // map's own startup zoom, not just one step lower.
+    window.__overviewExitZoom = __PY_14__;
+    __PY_15__
+    __PY_16__
+    __PY_17__
+    __PY_18__
+    __PY_19__
+    __PY_20__
+  </script>
+</body>
+</html>

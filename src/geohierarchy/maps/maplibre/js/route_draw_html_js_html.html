@@ -1,0 +1,85 @@
+
+  <style>
+    /* 2026-09-25, explicit user request: "give the line list of the edits
+       a bit more space" -- was min/max-width 240/280px, forcing every
+       row's color swatch/mode/headway/icon controls to wrap awkwardly.
+       Widened, and `z-index` raised well above every other floating panel
+       on the page (stats panel, legend, etc, all <=1000) so this toolbar
+       -- and anything it opens, like a line row's native <select> dropdown
+       -- always renders on top, per the user's other explicit request
+       ("when a dropdown of that list such as mode is opened z order of it
+       should be before everything else"). */
+    #route-toolbar { display:none; position:absolute; top:56px; left:10px; z-index:10001;
+       background:#ffffff; padding:12px 14px; border-radius:10px;
+       box-shadow:0 4px 16px rgba(0,0,0,0.18); font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+       min-width:280px; max-width:360px; }
+    #route-toolbar.rt-open { display:block; }
+    #routeEditToggleBtn { position:absolute; top:10px; left:10px; z-index:10002;
+       font-size:12px; font-weight:600; padding:8px 12px; border:1px solid #d8dbe2;
+       background:#ffffff; border-radius:8px; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,0.18); }
+    #routeEditToggleBtn:hover { background:#eef1f5; }
+    #routeEditToggleBtn.rt-active { background:#2563eb; border-color:#2563eb; color:#fff; }
+    #route-toolbar .rt-title { font-size:13px; font-weight:600; color:#1a1a2e; margin-bottom:8px; }
+    #route-toolbar button { font:inherit; border:1px solid #d8dbe2; background:#fafbfc; color:#333;
+       border-radius:6px; padding:6px 9px; margin:0 4px 4px 0; cursor:pointer; transition:background .12s,opacity .12s; }
+    #route-toolbar button:hover:not(:disabled) { background:#eef1f5; }
+    #route-toolbar button:disabled { opacity:0.4; cursor:not-allowed; }
+    #route-toolbar button.rt-active { background:#2563eb; border-color:#2563eb; color:#fff; }
+    #route-toolbar button.rt-primary { background:#2563eb; border-color:#2563eb; color:#fff; font-weight:600; width:100%; margin:0 0 8px 0; padding:8px 10px; }
+    #route-toolbar button.rt-primary:hover { background:#1d4ed8; }
+    #route-toolbar .rt-group { border-top:1px solid #eee; margin-top:8px; padding-top:8px; }
+    #routeHint { margin-top:6px; color:#666; }
+    /* Line list rows */
+    /* 2026-09-25, explicit user request: "give the line list of line edits
+       more space vertically so that multiple lines fit" -- was 220px. */
+    /* 2026-09-26, explicit user request: reserve the space even with zero
+       lines drawn yet, not just grow once lines exist. */
+    #routeLineList { min-height:420px; max-height:420px; overflow-y:auto; margin-bottom:6px; }
+    .rt-line-row { display:flex; align-items:center; gap:5px; padding:5px 6px; border:1px solid #eee;
+       border-radius:6px; margin-bottom:5px; font-size:11px; flex-wrap:wrap; }
+    .rt-line-row input[type=color] { width:22px; height:22px; padding:0; border:1px solid #ccc;
+       border-radius:4px; cursor:pointer; }
+    .rt-line-row select { font:inherit; font-size:11px; border:1px solid #d8dbe2; border-radius:4px; padding:2px 3px; }
+    .rt-line-row input[type=number] { font:inherit; font-size:11px; width:44px; border:1px solid #d8dbe2;
+       border-radius:4px; padding:2px 3px; }
+    .rt-line-row .rt-icon-btn { width:24px; height:24px; padding:0; margin:0; font-size:12px; }
+    #routeLineListEmpty { color:#888; font-style:italic; margin-bottom:6px; }
+    /* Create-line inline form */
+    #routeCreateForm { display:none; border:1px solid #eee; border-radius:6px; padding:8px; margin-bottom:8px; }
+    #routeCreateForm label { display:block; margin-bottom:5px; }
+    /* Per-line edit mode: 6 explicit action buttons in a 3x2 grid */
+    #rtLineEditModes { display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; margin-bottom:6px; }
+    #rtLineEditModes button { margin:0; font-size:10.5px; padding:5px 2px; text-align:center; }
+  </style>
+  <button id="routeEditToggleBtn" type="button">Draw a new line</button>
+  <div id="route-toolbar">
+    <div class="rt-title">Lines</div>
+
+    <div id="routeLineListView">
+      <div id="routeLineList"></div>
+      <div id="routeLineListEmpty">No lines drawn yet.</div>
+      <button id="routeCreateNewBtn" type="button" class="rt-primary">+ Create new line</button>
+    </div>
+
+    <div id="routeCreateForm">
+      <label>Color <input id="rtNewColor" type="color" value="#e6194b"></label>
+      <label>Mode <select id="rtNewMode"></select></label>
+      <label>Headway (min) <input id="rtNewHeadway" type="number" value="10" min="0.5" step="0.5"></label>
+      <button id="rtNewStartBtn" type="button" class="rt-primary">Start adding stops</button>
+      <button id="rtNewCancelBtn" type="button">Cancel</button>
+    </div>
+
+    <div id="routeLineEditView" style="display:none;">
+      <div id="rtLineEditModes">
+        <button id="rtModeAddStop" type="button" title="Click the map to append a stop">+ Stop</button>
+        <button id="rtModeMoveStop" type="button" title="Click a stop, then click its new position">Move stop</button>
+        <button id="rtModeDeleteStop" type="button" title="Click a stop to delete it">&minus; Stop</button>
+        <button id="rtModeAddNode" type="button" title="Click an edge, then click the node's position">+ Node</button>
+        <button id="rtModeMoveNode" type="button" title="Click a node, then click its new position">Move node</button>
+        <button id="rtModeDeleteNode" type="button" title="Click a node to delete it">&minus; Node</button>
+      </div>
+      <div id="routeHint"></div>
+      <div id="routeConfigSection"></div>
+      <button id="rtFinishEditBtn" type="button" class="rt-primary" style="margin-top:8px;">Finish edits</button>
+    </div>
+  </div>

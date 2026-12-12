@@ -35,6 +35,12 @@ gh.add_vector_data(streets_gdf, level="tract", agg=Mean(weight_column="populatio
 gh["tract"]   # every column, filled in
 ```
 
+## Map
+
+Worcester County, Massachusetts: county, tracts and H3 cells, coloured by the share of water (`docs/make_maps.py`). Zoom in to see the cells.
+
+<iframe src="maps/hierarchy.html" title="geohierarchy map" style="width:100%;height:420px;border:1px solid #d8dde3;border-radius:6px"></iframe>
+
 ## Where to go next
 
 * [Guide](guide.md): the concepts (levels, the graph, strategies, H3 and raster data) with a worked example.

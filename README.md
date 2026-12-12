@@ -1,5 +1,23 @@
 # geohierarchy
 
+Hierarchical geographic levels with automatic resampling between them.
+
+```bash
+pip install "geohierarchy @ git+https://github.com/CityScope/geohierarchy.git"
+```
+
+## Try it
+
+Nothing to install: each notebook installs the package and downloads its data on Google Colab.
+
+| Notebook | |
+|---|---|
+| geohierarchy in 5 steps | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CityScope/geohierarchy/blob/main/examples/geohierarchy_walkthrough.ipynb) |
+
+Documentation and API reference: https://cityscope.github.io/geohierarchy/
+
+---
+
 A high-performance hierarchical geospatial data management library, built on
 Polars and GeoPandas.
 
