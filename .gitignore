@@ -146,3 +146,20 @@ CLAUDE.local.md
 
 # test fixtures are code assets
 !tests/test_files/**
+
+# --- auto-added: caches / build artifacts ---
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+*cache/
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.DS_Store
+Thumbs.db

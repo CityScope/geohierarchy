@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>geohierarchy</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.13.0/dist/maplibre-gl.css">
+  <script src="https://unpkg.com/maplibre-gl@5.13.0/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; }
+    #map { width: 100%; height: 100%; }
+    .maplibregl-popup-content table { font-size: 12px; }
+  </style>
+</head>
+<body>
+  
+<style>
+.__csel-wrap { position: relative; display: inline-block; width: 100%; vertical-align: middle; }
+.__csel-wrap-auto { width: auto; }
+.__csel-btn {
+  width: 100%; box-sizing: border-box; padding: 3px 22px 3px 6px;
+  border: 1px solid #bbb; border-radius: 3px; background: #fff;
+  cursor: pointer; font: inherit; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; position: relative;
+}
+.__csel-btn:after {
+  content: ''; position: absolute; right: 7px; top: 50%; width: 0; height: 0;
+  border-left: 4px solid transparent; border-right: 4px solid transparent;
+  border-top: 5px solid #666; transform: translateY(-2px);
+}
+.__csel-list {
+  display: none; position: absolute; top: 100%; left: 0; min-width: 100%;
+  z-index: 10000; background: #fff; border: 1px solid #bbb; border-radius: 3px;
+  max-height: 260px; overflow-y: auto; box-shadow: 0 2px 10px rgba(0,0,0,.18);
+  margin-top: 2px;
+}
+.__csel-list.__csel-open { display: block; }
+.__csel-item { padding: 4px 8px; cursor: pointer; white-space: nowrap; }
+.__csel-item.__csel-sel { background: #eef2ff; font-weight: 600; }
+.__csel-item:hover { background: #e5edff; }
+</style>
+<script>
+(function() {
+  var OPEN_CLASS = '__csel-open';
+  var nativeValueDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+
+  function closeAll(except) {
+    document.querySelectorAll('.__csel-list.' + OPEN_CLASS).forEach(function(l) {
+      if (l !== except) l.classList.remove(OPEN_CLASS);
+    });
+  }
+
+  function enhance(sel) {
+    if (!sel || sel.__cselDone || sel.disabled) return;
+    sel.__cselDone = true;
+
+    // Bug fix (2026-09-04, live user report -- the top-center bar's score
+    // reading squeezed into too little space): `.__csel-wrap`/`.__csel-btn`
+    // used to force `width:100%` on every enhanced select unconditionally.
+    // That's right for a stats-panel select (explicitly `style="width:100%"`
+    // in its own markup, meant to fill its row), but wrong for a compact
+    // inline select like the top-center bar's scenario/place pickers (no
+    // width in their own style -- meant to size to their content) -- 100%
+    // of a `display:flex` row's available space inflated them and left
+    // little room for their flex sibling (the score reading) next to them.
+    // Only fill width when the ORIGINAL select's own inline style actually
+    // asked for it; otherwise size to content, like a native select would.
+    var origStyle = sel.getAttribute('style') || '';
+    var wantsFullWidth = /width\s*:\s*100%/.test(origStyle);
+    var fontMatch = origStyle.match(/font\s*:\s*[^;]+/);
+    var colorMatch = origStyle.match(/(?:^|;)\s*color\s*:\s*[^;]+/);
+
+    var wrap = document.createElement('span');
+    wrap.className = '__csel-wrap' + (wantsFullWidth ? '' : ' __csel-wrap-auto');
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);
+    sel.style.position = 'absolute';
+    sel.style.opacity = '0';
+    sel.style.pointerEvents = 'none';
+    sel.style.width = '1px';
+    sel.style.height = '1px';
+
+    var btn = document.createElement('div');
+    btn.className = '__csel-btn';
+    if (fontMatch) btn.style.font = fontMatch[0].split(':').slice(1).join(':').trim();
+    if (colorMatch) btn.style.color = colorMatch[0].replace(/^;/, '').split(':').slice(1).join(':').trim();
+    if (!wantsFullWidth) {
+      btn.style.width = 'auto';
+      btn.style.paddingRight = '20px';
+      btn.style.border = 'none';
+      btn.style.background = 'transparent';
+    }
+    var list = document.createElement('div');
+    list.className = '__csel-list';
+    wrap.appendChild(btn);
+    wrap.appendChild(list);
+
+    function syncLabel() {
+      var opt = sel.options[sel.selectedIndex];
+      btn.textContent = opt ? opt.textContent : '';
+    }
+
+    function buildList() {
+      list.innerHTML = '';
+      // Column dropdowns: simplified list unless "Extended census" is on, ordered by relevance (see transitlos.map.col_select).
+      var order = Array.prototype.map.call(sel.options, function(o, i) { return i; });
+      var vals = Array.prototype.map.call(sel.options, function(o) { return o.value; });
+      var isCol = window.__colOrderFor && /^(circleFieldSelect|opacitySelect|distMainSelect|distOverlaySelect|regFieldSelect|placeRankWeightSelect)$/.test(sel.id || '');
+      if (isCol) {
+        var head = vals[0] === 'none' ? [0] : [];
+        var ordered = window.__colOrderFor(sel.id, vals.filter(function(v, i) { return head.indexOf(i) < 0; }));
+        order = head.concat(ordered.map(function(v) { return vals.indexOf(v); }));
+      }
+      order.forEach(function(i) {
+        var opt = sel.options[i];
+        if (isCol && window.__colVisible && i !== sel.selectedIndex && !window.__colVisible(opt.value, sel.id) && opt.value !== 'none') return;
+        var item = document.createElement('div');
+        item.className = '__csel-item' + (i === sel.selectedIndex ? ' __csel-sel' : '');
+        item.textContent = opt.textContent;
+        item.addEventListener('click', function(e) {
+          e.stopPropagation();
+          if (sel.selectedIndex !== i) {
+            nativeValueDesc.set.call(sel, opt.value);
+            syncLabel();
+            sel.dispatchEvent(new Event('change', {bubbles: true}));
+          }
+          list.classList.remove(OPEN_CLASS);
+        });
+        list.appendChild(item);
+      });
+    }
+
+    btn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      var willOpen = !list.classList.contains(OPEN_CLASS);
+      closeAll(null);
+      if (willOpen) {
+        buildList();
+        list.classList.add(OPEN_CLASS);
+      }
+    });
+    list.addEventListener('click', function(e) { e.stopPropagation(); });
+
+    // Catch every `.value = x` assignment anywhere in the page (this
+    // codebase sets stats-tab defaults this way) without touching each
+    // call site -- override the instance's own `value` accessor.
+    Object.defineProperty(sel, 'value', {
+      configurable: true,
+      get: function() { return nativeValueDesc.get.call(sel); },
+      set: function(v) { nativeValueDesc.set.call(sel, v); syncLabel(); },
+    });
+
+    syncLabel();
+  }
+
+  function enhanceAll(root) {
+    (root || document).querySelectorAll('select').forEach(enhance);
+  }
+
+  document.addEventListener('click', function(e) {
+    // Bug fix (2026-09-04, live user report -- "opacity by and basemap
+    // dropdown boxes do not work, I click and nothing opens"): this
+    // listener closes every open dropdown on ANY click outside it, but a
+    // click on the toggle BUTTON itself was still reaching here and
+    // immediately re-closing what that same click had just opened --
+    // `e.stopPropagation()` inside the button's own handler didn't
+    // reliably prevent it in every browser context this page runs in
+    // (confirmed live via headless Chrome + a real DOM click: the class
+    // was added, then removed again, all within the same synchronous
+    // click). Checking the click's real target here, defensively, instead
+    // of relying solely on propagation being stopped upstream.
+    if (e.target && e.target.closest && e.target.closest('.__csel-wrap')) return;
+    closeAll(null);
+  });
+
+  function boot() {
+    enhanceAll(document);
+    new MutationObserver(function(mutations) {
+      mutations.forEach(function(m) {
+        m.addedNodes && m.addedNodes.forEach(function(node) {
+          if (node.nodeType !== 1) return;
+          if (node.tagName === 'SELECT') enhance(node);
+          else if (node.querySelectorAll) enhanceAll(node);
+        });
+      });
+    }).observe(document.body, {childList: true, subtree: true});
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
+</script>
+
+  <div id="map"></div>
+  <script>
+    const protocol = new pmtiles.Protocol();
+    maplibregl.addProtocol('pmtiles', protocol.tile);
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: {"version": 8, "sources": {"county": {"type": "vector", "tiles": ["pmtiles://tiles/county.pmtiles/{z}/{x}/{y}"], "minzoom": 0, "maxzoom": 15, "bounds": [-72.315819, 42.008065, -71.478027, 42.721559], "promoteId": {"county": "_county_GEOID"}}, "tract": {"type": "vector", "tiles": ["pmtiles://tiles/tract.pmtiles/{z}/{x}/{y}"], "minzoom": 18, "maxzoom": 18, "bounds": [-71.728385, 42.063695, -71.478027, 42.552502], "promoteId": {"tract": "_tract_GEOID"}}, "h3": {"type": "vector", "tiles": ["pmtiles://tiles/h3.pmtiles/{z}/{x}/{y}"], "minzoom": 16, "maxzoom": 18, "bounds": [-72.34842, 41.996257, -71.454712, 42.735836], "promoteId": {"h3": "_h3_h3"}}}, "layers": [{"id": "county_fill", "type": "fill", "source": "county", "source-layer": "county", "minzoom": 0, "maxzoom": 16, "paint": {"fill-color": ["coalesce", ["feature-state", "access_override"], ["interpolate", ["linear"], ["get", "water_share"], 0, "#1a9850", 0.04, "#fee08b", 0.12, "#2c7fb8"]], "fill-opacity": 0.6, "fill-outline-color": "#555"}}, {"id": "tract_fill", "type": "fill", "source": "tract", "source-layer": "tract", "minzoom": 24, "maxzoom": 24, "paint": {"fill-color": ["coalesce", ["feature-state", "access_override"], ["interpolate", ["linear"], ["get", "water_share"], 0, "#1a9850", 0.04, "#fee08b", 0.12, "#2c7fb8"]], "fill-opacity": 0.6, "fill-outline-color": "#555"}}, {"id": "h3_fill", "type": "fill", "source": "h3", "source-layer": "h3", "minzoom": 16, "maxzoom": 24, "paint": {"fill-color": ["coalesce", ["feature-state", "access_override"], ["interpolate", ["linear"], ["get", "water_share"], 0, "#1a9850", 0.04, "#fee08b", 0.12, "#2c7fb8"]], "fill-opacity": 0.6, "fill-outline-color": "#555"}}]},
+      center: [-71.896923, 42.364811854189554],
+      zoom: 10,
+      maxZoom: 24,
+      // Slightly higher render resolution than the device default (sharper lines / text / icons).
+      pixelRatio: Math.min(3, Math.max(1.5, (window.devicePixelRatio || 1) * 1.25)),
+      // The OSM/OpenMapTiles attribution is added below as a compact (collapsed, click to expand) control.
+      attributionControl: false,
+    });
+    window.__map = map;
+    // Exposed on `window` (2026-09-01, for `code.combined_map`'s zoom-based
+    // overview<->city auto-switch): `const map` alone is only reachable
+    // from code inside this same `<script>` block. The combined page reads
+    // a per-city `map.html`'s live zoom via same-origin
+    // `iframe.contentWindow.__mainMap.getZoom()`/`.on('zoomend', ...)` to
+    // know when to drop back to its own all-cities overview map.
+    window.__mainMap = map;
+    // 2026-09-06, explicit user request -- `code.combined_map` reads this
+    // (regex-parsed straight out of the saved HTML, same as `zoom: N`
+    // above) as the zoom threshold for dropping back to the all-cities
+    // overview when zooming out of this city; see `_bbox_fit_zoom`'s
+    // `pad_factor` comment for why it's deliberately much lower than the
+    // map's own startup zoom, not just one step lower.
+    window.__overviewExitZoom = 7;
+    
+    (function() {
+      var st = document.createElement('style');
+      st.textContent =
+        '.maplibregl-ctrl-top-left{display:flex;flex-direction:row;align-items:flex-start;margin-left:var(--tl-left,0px);z-index:10003}' +
+        '.maplibregl-ctrl-top-left .maplibregl-ctrl-group{display:flex;flex-direction:row}' +
+        '.maplibregl-ctrl-top-left .maplibregl-ctrl-group button+button{border-top:0;border-left:1px solid #ddd}' +
+        '#lang-switch{position:fixed!important;top:10px!important;right:auto!important;left:calc(var(--tl-left,0px) + 106px)!important;opacity:.9!important;' +
+        'background:rgba(255,255,255,.92);border-radius:4px;padding:6px 7px;box-shadow:0 0 0 2px rgba(0,0,0,.1)}';
+      document.head.appendChild(st);
+      map.addControl(new maplibregl.NavigationControl({visualizePitch: false}), 'top-left');
+      map.addControl(new maplibregl.AttributionControl({compact: true}), 'bottom-right');
+      // Collapsed by default: MapLibre opens a compact control the first time it fills it, so keep closing it until the user
+      // clicks the (i) button; after that the control behaves normally (click to expand / collapse).
+      var attribTouched = false;
+      document.addEventListener('mousedown', function(e) { if (e.target.closest && e.target.closest('.maplibregl-ctrl-attrib-button')) attribTouched = true; }, true);
+      document.addEventListener('touchstart', function(e) { if (e.target.closest && e.target.closest('.maplibregl-ctrl-attrib-button')) attribTouched = true; }, true);
+      function collapseAttrib() {
+        document.querySelectorAll('.maplibregl-ctrl-attrib').forEach(function(a) {
+          if (!a.dataset.tlInit) {
+            a.dataset.tlInit = '1';
+            new MutationObserver(function() { if (attribTouched) return; if (a.hasAttribute('open')) a.removeAttribute('open'); if (a.classList.contains('maplibregl-compact-show')) a.classList.remove('maplibregl-compact-show'); })
+              .observe(a, {attributes: true, attributeFilter: ['open', 'class']});
+          }
+          if (!attribTouched) { if (a.hasAttribute('open')) a.removeAttribute('open'); if (a.classList.contains('maplibregl-compact-show')) a.classList.remove('maplibregl-compact-show'); }
+        });
+      }
+      collapseAttrib(); map.once('load', collapseAttrib); map.on('idle', collapseAttrib); setTimeout(collapseAttrib, 800);
+      // Sit to the right of the "Draw a new line" button when the page has one (it is hidden at low zoom).
+      function place() {
+        var b = document.getElementById('routeEditToggleBtn'), left = 0;
+        if (b && b.offsetParent !== null) left = Math.round(b.getBoundingClientRect().right);
+        document.documentElement.style.setProperty('--tl-left', left + 'px');
+      }
+      place(); setInterval(place, 600);
+      // Development overlay: only active (and only loaded) at high zoom; below it the layer is outside its zoom range, so
+      // MapLibre neither renders it nor requests its tiles even when the checkbox is on.
+      window.__devMinZoom = window.__devMinZoom || 9;
+      function devZoom() {
+        try {
+          map.getStyle().layers.forEach(function(l) {
+            if (/development/.test(l.id) && map.getLayer(l.id)) map.setLayerZoomRange(l.id, window.__devMinZoom, 24);
+          });
+        } catch (e) {}
+      }
+      if (map.isStyleLoaded()) devZoom(); else map.once('load', devZoom);
+    })();
+
+    
+    const __basemapStyles = {"__initial": {"type": "vector-style", "url": "https://tiles.openfreemap.org/styles/positron", "attribution": "&copy; <a href=\"https://openfreemap.org\">OpenFreeMap</a> &copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors"}};
+    const __basemapBeforeId = "county_fill";
+    const __bmVectorCache = {};
+    let __bmCurrentSourceIds = [];
+    let __bmCurrentLayerIds = [];
+    let __bmCurrentType = null;
+
+    function __bmOpacityPropsForType(type) {
+      if (type === 'fill') return ['fill-opacity'];
+      if (type === 'line') return ['line-opacity'];
+      if (type === 'circle') return ['circle-opacity'];
+      if (type === 'background') return ['background-opacity'];
+      if (type === 'fill-extrusion') return ['fill-extrusion-opacity'];
+      if (type === 'symbol') return ['icon-opacity', 'text-opacity'];
+      if (type === 'raster') return ['raster-opacity'];
+      return [];
+    }
+
+    function __bmRemoveCurrent() {
+      __bmCurrentLayerIds.forEach(function(id) { if (map.getLayer(id)) map.removeLayer(id); });
+      __bmCurrentSourceIds.forEach(function(id) { if (map.getSource(id)) map.removeSource(id); });
+      __bmCurrentSourceIds = [];
+      __bmCurrentLayerIds = [];
+    }
+
+    function __bmCurrentOpacityBwState() {
+      var opEl = document.getElementById('basemapOpacitySlider');
+      var bwEl = document.getElementById('basemapBwCheckbox');
+      return {
+        opacity: opEl ? opEl.value / 100 : 1,
+        bw: bwEl ? bwEl.checked : false,
+      };
+    }
+
+    function __bmApplyOpacityBw() {
+      var state = __bmCurrentOpacityBwState();
+      var bwEl = document.getElementById('basemapBwCheckbox');
+      if (__bmCurrentType === 'raster') {
+        if (bwEl) bwEl.disabled = false;
+        if (map.getLayer('basemap')) {
+          map.setPaintProperty('basemap', 'raster-opacity', state.opacity);
+          map.setPaintProperty('basemap', 'raster-saturation', state.bw ? -1 : 0);
+        }
+      } else {
+        // Vector style: no desaturation equivalent (see docstring) -- grey
+        // out the B&W control rather than silently ignoring it.
+        if (bwEl) bwEl.disabled = true;
+        __bmCurrentLayerIds.forEach(function(id) {
+          if (!map.getLayer(id)) return;
+          var layer = map.getLayer(id);
+          __bmOpacityPropsForType(layer.type).forEach(function(prop) {
+            try { map.setPaintProperty(id, prop, state.opacity); } catch (err) { /* not all layers accept every prop */ }
+          });
+        });
+      }
+    }
+
+    function __bmApplyRaster(bm) {
+      map.addSource('basemap', {
+        type: 'raster', tiles: bm.tiles, tileSize: 256, attribution: bm.attribution || '',
+      });
+      map.addLayer({id: 'basemap', type: 'raster', source: 'basemap'}, __basemapBeforeId || undefined);
+      __bmCurrentSourceIds = ['basemap'];
+      __bmCurrentLayerIds = ['basemap'];
+      __bmCurrentType = 'raster';
+      __bmApplyOpacityBw();
+    }
+
+    function __bmApplyVectorStyle(bm, styleJson) {
+      const srcIds = [];
+      const sourceNames = Object.keys(styleJson.sources || {});
+      sourceNames.forEach(function(sid, i) {
+        const nsid = '__bm_' + sid;
+        const src = Object.assign({}, styleJson.sources[sid]);
+        // OpenFreeMap style JSON doesn't embed a per-source `attribution`
+        // field the way CARTO/OSM raster tiles do -- attach the
+        // hand-supplied one (see `BASEMAP_STYLES`) to the first source so
+        // MapLibre's default AttributionControl still surfaces it exactly
+        // like the raster path does.
+        if (i === 0 && bm.attribution) src.attribution = bm.attribution;
+        map.addSource(nsid, src);
+        srcIds.push(nsid);
+      });
+      try {
+        if (styleJson.glyphs && typeof map.setGlyphs === 'function') map.setGlyphs(styleJson.glyphs);
+        if (styleJson.sprite && typeof map.setSprite === 'function') map.setSprite(styleJson.sprite);
+      } catch (err) { console.warn('basemap: could not set sprite/glyphs', err); }
+      const layerIds = [];
+      (styleJson.layers || []).forEach(function(l) {
+        const nl = Object.assign({}, l);
+        nl.id = '__bm_' + l.id;
+        if (l.source) nl.source = '__bm_' + l.source;
+        map.addLayer(nl, __basemapBeforeId || undefined);
+        layerIds.push(nl.id);
+      });
+      __bmCurrentSourceIds = srcIds;
+      __bmCurrentLayerIds = layerIds;
+      __bmCurrentType = 'vector-style';
+      __bmApplyOpacityBw();
+    }
+
+    function __applyBasemap(key) {
+      const bm = __basemapStyles[key];
+      if (!bm) return;
+      const doApply = function() {
+        __bmRemoveCurrent();
+        if (bm.type === 'vector-style') {
+          if (__bmVectorCache[bm.url]) {
+            __bmApplyVectorStyle(bm, __bmVectorCache[bm.url]);
+          } else {
+            fetch(bm.url).then(function(r) { return r.json(); }).then(function(styleJson) {
+              __bmVectorCache[bm.url] = styleJson;
+              __bmApplyVectorStyle(bm, styleJson);
+            }).catch(function(err) { console.error('basemap: failed to load vector style', bm.url, err); });
+          }
+        } else {
+          __bmApplyRaster(bm);
+        }
+      };
+      if (map.isStyleLoaded()) doApply(); else map.on('load', doApply);
+    }
+
+    __applyBasemap("__initial");
+
+    
+    
+    // Live recolor API (scenario editor / computeAccess() hook): set or
+    // clear a per-feature color override via MapLibre feature-state, so a
+    // recompute can repaint affected hexagons/geoids without touching
+    // source data or rebuilding tiles. `level` is a hierarchy level name
+    // (e.g. 'hexagons_r8', 'census_blockgroup'); `featureId` must match the
+    // level's promoted id column (see `hierarchy.id_cols`). A chunked
+    // level's feature lives in exactly one chunk source, but since we
+    // don't know which one without a lookup, the override is applied to
+    // every chunk source for that level -- harmless no-ops on sources that
+    // don't have the feature loaded.
+    window.__mapLevelSources = {"county": ["county"], "tract": ["tract"], "h3": ["h3"]};
+    window.__hasMapLevel = function(level) {
+      return level in window.__mapLevelSources;
+    };
+    window.__setAccessOverride = function(level, featureId, colorHex) {
+      if (!(level in window.__mapLevelSources)) return false;
+      window.__mapLevelSources[level].forEach(function(srcId) {
+        map.setFeatureState({source: srcId, sourceLayer: level, id: featureId}, {access_override: colorHex});
+      });
+      return true;
+    };
+    window.__clearAccessOverride = function(level, featureId) {
+      if (!(level in window.__mapLevelSources)) return false;
+      window.__mapLevelSources[level].forEach(function(srcId) {
+        map.removeFeatureState({source: srcId, sourceLayer: level, id: featureId}, 'access_override');
+      });
+      return true;
+    };
+    window.__clearAllAccessOverrides = function(level) {
+      if (!(level in window.__mapLevelSources)) return;
+      window.__mapLevelSources[level].forEach(function(srcId) {
+        map.removeFeatureState({source: srcId, sourceLayer: level}, 'access_override');
+      });
+    };
+
+    const popupFns = {
+"county_fill": function(properties) {
+  var fields = ["water_share", "land_km2"];
+  if (!fields.length) { fields = Object.keys(properties).slice(0, 12); }
+  var html = '<table>';
+  fields.forEach(function(f) {
+    html += '<tr><td style="font-weight:600;padding-right:6px;">' + f + '</td><td>' + properties[f] + '</td></tr>';
+  });
+  html += '</table>';
+  return html;
+},
+"tract_fill": function(properties) {
+  var fields = ["water_share", "land_km2"];
+  if (!fields.length) { fields = Object.keys(properties).slice(0, 12); }
+  var html = '<table>';
+  fields.forEach(function(f) {
+    html += '<tr><td style="font-weight:600;padding-right:6px;">' + f + '</td><td>' + properties[f] + '</td></tr>';
+  });
+  html += '</table>';
+  return html;
+},
+"h3_fill": function(properties) {
+  var fields = ["water_share", "land_km2"];
+  if (!fields.length) { fields = Object.keys(properties).slice(0, 12); }
+  var html = '<table>';
+  fields.forEach(function(f) {
+    html += '<tr><td style="font-weight:600;padding-right:6px;">' + f + '</td><td>' + properties[f] + '</td></tr>';
+  });
+  html += '</table>';
+  return html;
+}
+};
+    const interactiveLayerIds = ["county_fill", "tract_fill", "h3_fill"];
+    window.__liveLayers = window.__liveLayers || function(m, ids, ll) {
+      var z = m.getZoom(), out = [];
+      if (ll && ll.wrap) ll = ll.wrap();
+      for (var i = 0; i < ids.length; i++) {
+        var L = m.getLayer(ids[i]); if (!L) continue;
+        if (m.getLayoutProperty(ids[i], 'visibility') === 'none') continue;
+        if (z < (L.minzoom || 0) || z >= (L.maxzoom == null ? 24 : L.maxzoom)) continue;
+        if (ll) { var s = m.getSource(L.source), b = s && s.bounds; if (b && (ll.lng < b[0] || ll.lng > b[2] || ll.lat < b[1] || ll.lat > b[3])) continue; }
+        out.push(ids[i]);
+      }
+      return out;
+    };
+    // `maxWidth` explicit (2026-09-01, live user report): MapLibre's own
+    // default (240px) was clamping this popup well below the 480px the
+    // shape popup's own inner content (`_shape_popup_js` in transitLOS,
+    // widened for exactly this table) already asks for -- the click popup
+    // for hexagons/circles/census shapes was cramped regardless of the
+    // inner CSS. 600px leaves margin around the 560px content.
+    const popup = new maplibregl.Popup({closeButton: true, closeOnClick: true, maxWidth: '600px'});
+
+    map.on('click', function(e) {
+      // Bug fix (user report): clicking a stop marker must never ALSO pop
+      // open this shape (hex/circle/census) popup underneath it. MapLibre
+      // dispatches every registered 'click' listener for a click
+      // regardless of layer order or `preventDefault`/`stopPropagation`
+      // (see `Evented.fire` -- it loops every listener unconditionally),
+      // so a plain ordering/`stopPropagation` fix can't work here across
+      // this module and whatever else (e.g. transitlos.map.build's stop
+      // markers) also registers its own 'click' listener on the same
+      // `map`. Instead, callers that own a higher-priority point layer
+      // (stop markers, drawn-route vertices, ...) publish their layer ids
+      // on `window.__mapClickPriorityLayers`; checked here, at click time,
+      // so it works regardless of which module's JS happens to load/run
+      // first.
+      // Bug fix (user report): the route-draw editor's own click handler
+      // (`_route_draw_html_js`) must take priority over this popup while
+      // it's actively adding/moving/deleting a stop or node -- otherwise
+      // clicking a hexagon/census polygon (or an existing stop) to place
+      // an edit also popped this info popup open underneath the editor.
+      if (window.__routeEditorMode && window.__routeEditorMode !== 'idle') return;
+      const priorityLayers = (window.__mapClickPriorityLayers || []).filter((id) => map.getLayer(id));
+      if (priorityLayers.length && map.queryRenderedFeatures(e.point, {layers: priorityLayers}).length) {
+        return;
+      }
+      // No cell/hexagon popups at very low zoom (e.g. the whole-country view): cells are sub-pixel there.
+      if (map.getZoom() < (window.__minCellPopupZoom != null ? window.__minCellPopupZoom : 6)) return;
+      const features = (function(ls) { return ls.length ? map.queryRenderedFeatures(e.point, {layers: ls}) : []; })(window.__liveLayers(map, interactiveLayerIds, e.lngLat));
+      if (!features.length) return;
+      const f = features[0];
+      // A page can take over the click popup (transitlos: always the H3 res-7 cell under the point, with percentiles).
+      if (window.__openCellPopup && window.__openCellPopup(e.lngLat.lng, e.lngLat.lat, {feature: f})) return;
+      const fn = popupFns[f.layer.id];
+      const html = fn ? fn(f.properties) : JSON.stringify(f.properties);
+      popup.setLngLat(e.lngLat).setHTML(html).addTo(map);
+    });
+
+    let hoveredId = null;
+    let hoveredLayer = null;
+    map.on('mousemove', function(e) {
+      if (!map.isStyleLoaded()) return;
+      const features = (function(ls) { return ls.length ? map.queryRenderedFeatures(e.point, {layers: ls}) : []; })(window.__liveLayers(map, interactiveLayerIds, e.lngLat));
+      map.getCanvas().style.cursor = features.length ? 'pointer' : '';
+      if (hoveredId !== null && hoveredLayer) {
+        map.setFeatureState({source: hoveredLayer, id: hoveredId}, {hover: false});
+      }
+      if (features.length) {
+        hoveredLayer = features[0].source;
+        hoveredId = features[0].id;
+        if (hoveredId !== undefined && hoveredId !== null) {
+          map.setFeatureState({source: hoveredLayer, id: hoveredId}, {hover: true});
+        }
+      } else {
+        hoveredId = null;
+        hoveredLayer = null;
+      }
+    });
+
+  </script>
+</body>
+</html>
