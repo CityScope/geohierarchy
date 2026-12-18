@@ -198,7 +198,7 @@ class HierarchyMap:
         use_pmtiles: bool = True,
         extract_xyz: bool = True,
         allow_overlapping_zoom_ranges: bool = False,
-    ):
+    ) -> None:
         """
         Args:
             allow_overlapping_zoom_ranges: If True, manually-specified zoom
@@ -787,7 +787,7 @@ class MultiHierarchyMap:
         tiles_dir: Optional[str] = None,
         overlay_hierarchy_maps: Optional[Dict[str, HierarchyMap]] = None,
         overlay_show: Optional[Dict[str, bool]] = None,
-    ):
+    ) -> None:
         """
         Args:
             named_hierarchy_maps: Mapping of display name -> :class:`HierarchyMap`,

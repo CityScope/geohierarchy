@@ -34,7 +34,7 @@ def _valid(v: pl.Expr, w: pl.Expr | None = None) -> pl.Expr:
     return mask
 
 
-def sum_agg(column_name, weight_column=None, geoweighted=False):
+def sum_agg(column_name: str, weight_column=None, geoweighted: bool=False):
     """Group-by expression for a (weighted) sum: ``sum(value * weight)`` over the valid rows.
 
     Rows whose value (or weight) is null or NaN are ignored; a group with no valid row gives null, not 0.
@@ -92,7 +92,7 @@ def sum_agg(column_name, weight_column=None, geoweighted=False):
     )
 
 
-def sum_expr(column_name, group_col, weight_column=None, geoweighted=False):
+def sum_expr(column_name: str, group_col, weight_column=None, geoweighted: bool=False):
     """Window version of :func:`sum_agg`: the group's (weighted) sum broadcast to each of its rows.
 
     Args:
@@ -135,7 +135,7 @@ def sum_expr(column_name, group_col, weight_column=None, geoweighted=False):
     )
 
 
-def mean_agg(column_name, weight_column=None, geoweighted=False):
+def mean_agg(column_name: str, weight_column=None, geoweighted: bool=False):
     """Group-by expression for a (weighted) mean: ``sum(value * weight) / sum(weight)`` over the valid rows.
 
     Args:
@@ -171,7 +171,7 @@ def mean_agg(column_name, weight_column=None, geoweighted=False):
     return pl.when(den > 0).then(num / den).otherwise(None).alias(column_name)
 
 
-def mean_expr(column_name, group_col, weight_column=None, geoweighted=False):
+def mean_expr(column_name: str, group_col, weight_column=None, geoweighted: bool=False):
     """Window version of :func:`mean_agg`: the group's (weighted) mean broadcast to each of its rows.
 
     Args:
@@ -208,7 +208,7 @@ def mean_expr(column_name, group_col, weight_column=None, geoweighted=False):
     return pl.when(den > 0).then(num / den).otherwise(None).alias(column_name)
 
 
-def divide_expr(column_name, group_col, weight_column=None, geoweighted=False):
+def divide_expr(column_name: str, group_col, weight_column=None, geoweighted: bool=False):
     """Split a group's total across its rows in proportion to their weights: ``value * weight / sum(weight)``.
 
     Used to downscale additive columns: the shares of a group add back up to its total.

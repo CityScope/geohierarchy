@@ -1,5 +1,23 @@
 # geohierarchy
 
+Hierarchical geographic levels with automatic resampling between them.
+
+```bash
+pip install "geohierarchy @ git+https://github.com/CityScope/geohierarchy.git"
+```
+
+## Try it
+
+Nothing to install: each notebook installs the package and downloads its data on Google Colab.
+
+| Notebook | |
+|---|---|
+| geohierarchy in 5 steps | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CityScope/geohierarchy/blob/main/examples/geohierarchy_walkthrough.ipynb) |
+
+Documentation and API reference: https://cityscope.github.io/geohierarchy/
+
+---
+
 A high-performance hierarchical geospatial data management library, built on
 Polars and GeoPandas.
 
@@ -71,9 +89,12 @@ pre-commit install
 
 ## Use as a library
 
-geohierarchy has no implicit cache location: the id-mapping cache functions in `geohierarchy.spatial_cache`
-(`load_mapping`, `save_mapping`, `get_id_mapping`, ...) take an explicit `cache_dir`, and nothing is written to the
-current working directory otherwise. Pass a persistent folder to reuse mappings across runs:
+All the packages of the family (geohierarchy, pycensus, pygtfshandler, urbanaccessanalyzer, transitlos) keep their downloads
+in sub-folders of one cache root, `geohierarchy.cache`: a folder set with `set_cache_root(path)`, else the environment
+variable `PTLOS_CACHE_DIR`, else a temporary folder (`<tempdir>/ptlos-cache`). Each package also has its own variable and its own `set_cache_dir(path)` that move only that package (`GEOHIERARCHY_CACHE_DIR`, `PYCENSUS_CACHE_DIR` incl. `worldpop/`, `PYGTFSHANDLER_CACHE_DIR`, `TRANSITLOS_CACHE_DIR` incl. `osm/`, `URBANACCESSANALYZER_CACHE_DIR`); priority: explicit argument > folder set in the program for the package > folder set in the program for all > package variable > `PTLOS_CACHE_DIR` > temporary folder. A study sets it once from its own
+configuration. Nothing is written to the current working directory. The id-mapping cache functions in
+`geohierarchy.spatial_cache` (`load_mapping`, `save_mapping`, `get_id_mapping`, ...) take an explicit `cache_dir`;
+pass a persistent folder to reuse mappings across runs:
 
 ```python
 from geohierarchy.spatial_cache import get_id_mapping

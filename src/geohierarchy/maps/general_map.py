@@ -176,7 +176,7 @@ def general_map(
             gdf[gdf.geometry.type.isin(["Point", "MultiPoint"])],
         )
 
-    def is_thematic(gdf, column, cmap):
+    def is_thematic(gdf, column, cmap) -> bool:
         return column is not None and cmap is not None and column in gdf.columns
 
     def compute_radius(series: pd.Series, max_radius: float = 12.0):

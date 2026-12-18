@@ -10,6 +10,26 @@ from pyproj import Geod
 import warnings
 
 
+
+def pandas_to_polars(df: "pd.DataFrame") -> "pl.DataFrame":
+    """``polars.from_pandas`` that also takes the string dtype of pandas 3 (it fails on some frames: the text columns are passed as objects then).
+
+    Args:
+        df: A pandas DataFrame (not a GeoDataFrame's geometry: drop it first).
+
+    Returns:
+        The polars DataFrame.
+    """
+    try:
+        return pl.from_pandas(df)
+    except Exception:  # noqa: BLE001 -- pyarrow cannot take pandas 3's string dtype in every case
+        d = df.copy()
+        for c in d.columns:
+            if pd.api.types.is_string_dtype(d[c]):
+                d[c] = d[c].astype(object)
+        return pl.from_pandas(d)
+
+
 def geodesic_area(geom, geod=Geod(ellps="WGS84")) -> float:
     """Area of a polygon or multipolygon on the ellipsoid, in m2 (0 for other geometry types or an empty geometry).
 
@@ -130,8 +150,8 @@ def area(
     max_height_m: float = 2_000_000,
     ellps=None,
     geod=Geod(ellps="WGS84"),
-    line_area=0,
-    point_area=0,
+    line_area: int=0,
+    point_area: int=0,
 ):
     """Compute per-geometry area in square meters, CRS-aware.
 
@@ -185,7 +205,7 @@ def length(
     max_height_m: float = 2_000_000,
     ellps=None,
     geod=Geod(ellps="WGS84"),
-    point_length=0,
+    point_length: int=0,
 ):
     """Compute per-geometry length in meters, CRS-aware.
 
@@ -228,7 +248,7 @@ def length(
     return res
 
 
-def get_geometry_types(gdf):
+def get_geometry_types(gdf) -> list:
     """The base geometry types present (``Multi*`` counted as its single type), e.g. ``{"Polygon", "Point"}``.
 
     Args:

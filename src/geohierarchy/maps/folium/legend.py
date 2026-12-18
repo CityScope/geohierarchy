@@ -63,7 +63,7 @@ class HierarchyLegend(MacroElement):
         self,
         entries: List[Tuple[str, str, Tuple[int, int]]],
         position: str = "bottom-right",
-    ):
+    ) -> None:
         """
         Args:
             entries: List of ``(div_id, html, (min_zoom, max_zoom))`` tuples,
