@@ -17,13 +17,13 @@ attrs==26.1.0
     #   referencing
 beautifulsoup4==4.15.0
     # via nbconvert
-bleach==6.4.0
+bleach==6.4.0 ; python_full_version < '3.11'
     # via nbconvert
 branca==0.8.2
     # via
     #   folium
     #   geohierarchy
-certifi==2026.4.22
+certifi==2026.11.20
     # via
     #   fiona
     #   pyogrio
@@ -93,7 +93,7 @@ h3==4.5.0
     # via geohierarchy
 h3ronpy==0.22.0
     # via geohierarchy
-idna==3.13
+idna==3.22
     # via requests
 iniconfig==2.3.0
     # via pytest
@@ -137,7 +137,9 @@ markupsafe==3.0.3
     #   jinja2
     #   nbconvert
 matplotlib==3.10.9 ; python_full_version < '3.11'
+    # via geohierarchy
 matplotlib==3.11.1 ; python_full_version >= '3.11'
+    # via geohierarchy
 matplotlib-inline==0.2.1
     # via
     #   ipykernel
@@ -148,7 +150,8 @@ mistune==3.3.4
     # via nbconvert
 nbclient==0.11.0
     # via nbconvert
-nbconvert==7.17.1
+nbconvert==7.17.2 ; python_full_version < '3.11'
+nbconvert==7.18.0 ; python_full_version >= '3.11'
 nbformat==5.11.0
     # via
     #   nbclient
@@ -205,7 +208,9 @@ parso==0.8.6
     # via jedi
 pexpect==4.9.0 ; sys_platform != 'emscripten' and sys_platform != 'win32'
     # via ipython
-pillow==12.3.0
+pillow==12.3.0 ; python_full_version < '3.11'
+    # via matplotlib
+pillow==13.0.0 ; python_full_version >= '3.11'
     # via matplotlib
 platformdirs==4.9.6
     # via jupyter-core
@@ -233,6 +238,8 @@ pyarrow==24.0.0
     # via geohierarchy
 pyclipper==1.4.0
     # via mapbox-vector-tile
+pycountry==26.2.16
+    # via geohierarchy
 pycparser==3.0 ; implementation_name == 'pypy'
     # via cffi
 pygments==2.20.0
@@ -278,7 +285,9 @@ referencing==0.37.0
     #   jsonschema
     #   jsonschema-specifications
 requests==2.34.2
-    # via folium
+    # via
+    #   folium
+    #   geohierarchy
 rpds-py==0.30.0 ; python_full_version < '3.11'
     # via
     #   jsonschema
@@ -301,15 +310,21 @@ shapely==2.1.2
     #   mapbox-vector-tile
 six==1.17.0
     # via python-dateutil
-soupsieve==2.9.2
+soupsieve==2.10 ; python_full_version < '3.11.5'
+    # via beautifulsoup4
+soupsieve==4.1.5 ; python_full_version >= '3.11.5'
     # via beautifulsoup4
 stack-data==0.6.3
     # via ipython
-tinycss2==1.5.1
+tinycss2==1.5.1 ; python_full_version < '3.11'
     # via bleach
 tomli==2.4.1 ; python_full_version < '3.11'
     # via pytest
-tornado==6.5.5
+tornado==6.5.10 ; python_full_version < '3.11'
+    # via
+    #   ipykernel
+    #   jupyter-client
+tornado==6.6.2 ; python_full_version >= '3.11'
     # via
     #   ipykernel
     #   jupyter-client
@@ -325,6 +340,8 @@ traitlets==5.14.3
     #   nbclient
     #   nbconvert
     #   nbformat
+turbohtml==1.17.4 ; python_full_version >= '3.11'
+    # via nbconvert
 typing-extensions==4.15.0
     # via
     #   arro3-core
@@ -335,11 +352,11 @@ typing-extensions==4.15.0
     #   referencing
 tzdata==2026.2 ; python_full_version < '3.11' or sys_platform == 'emscripten' or sys_platform == 'win32'
     # via pandas
-urllib3==2.7.0
+urllib3==2.8.1
     # via requests
 wcwidth==0.6.0
     # via prompt-toolkit
-webencodings==0.5.1
+webencodings==0.5.1 ; python_full_version < '3.11'
     # via
     #   bleach
     #   tinycss2
