@@ -3,14 +3,13 @@
 query or an area, and the country / subdivision of a point.
 
 Nominatim (OpenStreetMap) is asked with a timeout and retries on rate limits; reverse-geocoding answers are cached on disk
-(``<cache>/geocoding/reverse.json``; cache folder from ``cache_dir``, else ``GEOHIERARCHY_CACHE_DIR``, else the temp folder), since
+(``<cache>/geocoding/reverse.json``; cache folder from ``cache_dir``, else the cache root of :mod:`geohierarchy.cache`), since
 the country of a point never changes and the analysis date of a feed must not depend on a busy geocoder.
 """
 
 import json
 import logging
 import os
-import tempfile
 import threading
 import time
 import warnings
@@ -23,23 +22,12 @@ import pycountry
 import requests
 from shapely.geometry import MultiPolygon, Point, Polygon, shape as shapely_shape
 
+from .cache import package_cache_dir
+
 logger = logging.getLogger(__name__)
 
 NOMINATIM = "https://nominatim.openstreetmap.org"
 USER_AGENT = "geohierarchy (https://github.com/CityScope/geohierarchy)"
-CACHE_ENV_VAR = "GEOHIERARCHY_CACHE_DIR"
-
-
-def get_cache_dir(cache_dir: Optional[Union[str, Path]] = None) -> Path:
-    """Folder of geohierarchy's caches: ``cache_dir``, else ``GEOHIERARCHY_CACHE_DIR``, else ``<tempdir>/geohierarchy-cache``.
-
-    Args:
-        cache_dir: Explicit folder.
-
-    Returns:
-        The folder (not created).
-    """
-    return Path(cache_dir or os.environ.get(CACHE_ENV_VAR) or Path(tempfile.gettempdir()) / "geohierarchy-cache")
 
 
 _NOMINATIM_LOCK = threading.Lock()
@@ -99,12 +87,12 @@ def reverse_geocode(lat: float, lon: float, cache_dir: Optional[Union[str, Path]
     Args:
         lat: Latitude.
         lon: Longitude.
-        cache_dir: Cache folder (see :func:`get_cache_dir`).
+        cache_dir: Cache folder (default: the ``geocoding`` folder of the cache root, see :mod:`geohierarchy.cache`).
 
     Returns:
         The ``address`` dict of the answer (``country_code``, ``state``, ``city`` ...).
     """
-    f = get_cache_dir(cache_dir) / "geocoding" / "reverse.json"
+    f = package_cache_dir("", "GEOHIERARCHY_CACHE_DIR", "geocoding", cache_dir, create=False) / "reverse.json"
     key = f"{round(lat, 2)},{round(lon, 2)}"
     try:
         cache = json.loads(f.read_text()) if f.is_file() else {}
@@ -137,7 +125,7 @@ def get_country_region(
         lon: Longitude.
         code_format: Country code returned: ``"alpha_2"`` (default), ``"alpha_3"``, ``"numeric"`` or ``"name"``.
         get_region: Also return the subdivision code (the address' state / region matched to ``pycountry``, fuzzy if needed).
-        cache_dir: Cache folder (see :func:`get_cache_dir`).
+        cache_dir: Cache folder (default: the ``geocoding`` folder of the cache root, see :mod:`geohierarchy.cache`).
 
     Returns:
         ``(country code, subdivision code or None)``; with ``get_region=False`` the country code alone (``""`` if unknown).
