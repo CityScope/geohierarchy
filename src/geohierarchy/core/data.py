@@ -1,7 +1,8 @@
 """Adding outside data to a level."""
 from __future__ import annotations
+from typing import Any
 
-from typing import Dict, Optional, Union, Literal, List
+from typing import Dict, Optional, Union, Literal, List, Tuple
 import numpy as np
 import geopandas as gpd
 import polars as pl
@@ -13,10 +14,70 @@ from ..utils import (
     length,
 )
 from ..aggregation import AggregationStrategy
+import rasterio
 
 
+def _add_geoweight(gdf: gpd.GeoDataFrame, geoweight_by: Optional[Literal["area", "length"]]) -> Literal["area", "length"]:
+    """Add the ``area`` or ``length`` weight column to ``gdf`` in place and return its name."""
+    if geoweight_by is None:
+        geom_types = (
+            gdf.geometry.geom_type.str.replace("^Multi", "", regex=True)
+            .drop_duplicates()
+            .to_list()
+        )
+        geoweight_by = "area" if "Polygon" in geom_types else "length"
+
+    if geoweight_by == "area":
+        gdf["area"] = area(gdf)
+    else:
+        gdf["length"] = length(gdf)
+    return geoweight_by
 
 
+def _buffered(gdf: gpd.GeoDataFrame, buffer: float, crs: object, outline: bool) -> gpd.GeoDataFrame:
+    """``gdf`` buffered in UTM, back in ``crs`` without ``geometry_type``; ``outline`` reduces polygons to the buffered ring."""
+    if "geometry_type" not in gdf.columns:
+        gdf["geometry_type"] = gdf.geometry.geom_type.str.replace(
+            "^Multi", "", regex=True
+        )
+    mask = gdf["geometry_type"] == "Polygon"
+    gdf = gdf.to_crs(gdf.estimate_utm_crs())
+    gdf.geometry = gdf.geometry.buffer(buffer, resolution=2)
+    if outline:
+        gdf.loc[mask, "geometry"] = gdf.loc[mask, "geometry"].boundary
+    return gdf.to_crs(crs).drop(columns=["geometry_type"])
+
+
+def _resample_joined(
+    joined: pl.DataFrame,
+    agg: Union[AggregationStrategy, Dict[str, AggregationStrategy]],
+    columns: List[str],
+    id_col: str,
+    tid: str,
+    upscale: bool,
+) -> Tuple[pl.DataFrame, List[str]]:
+    """Aggregate the joined mapping per destination id; return it and the columns it holds."""
+    if upscale:
+        if isinstance(agg, dict):
+            columns = [c for c in columns if c in agg]
+            exprs = [e for c in columns for e in agg[c].upscale_aggs([c])]
+            return joined.group_by(id_col).agg(exprs), columns
+        return agg.upscale(joined, id_col, columns), columns
+
+    if isinstance(agg, dict):
+        columns = [c for c in columns if c in agg]
+        exprs = [e for c in columns for e in agg[c].downscale_exprs([c], tid)]
+        result = joined.with_columns(exprs) if exprs else joined
+        consolidate_exprs = [
+            e for c in columns for e in agg[c].consolidate_downscale([c])
+        ]
+    else:
+        result = agg.downscale(joined, tid, columns)
+        consolidate_exprs = agg.consolidate_downscale(columns)
+    # A destination row can overlap several source rows: merge the fragments so ids stay unique.
+    if consolidate_exprs:
+        result = result.group_by(id_col).agg(consolidate_exprs)
+    return result, columns
 
 
 class _GeoHierarchyDataMixin:
@@ -40,47 +101,20 @@ class _GeoHierarchyDataMixin:
             Literal["centroid", "touches", "exact", "intersects"]
         ] = None,
     ) -> None:
-        """Inject columns from an external (non-layer) vector dataset into a level.
+        """Resample columns of an outside GeoDataFrame into a level and propagate them.
 
-        Unlike :meth:`add_level`, ``gdf`` does not become part of the
-        hierarchy graph -- it is only used as a one-off source of column
-        values for ``level``. The direction of resampling is auto-detected
-        (a finer source upscales into ``level``, a coarser source
-        downscales) unless ``upscale`` is given explicitly. The strategy
-        passed in ``agg`` is also registered for the injected columns
-        going forward, so it is what :meth:`propagate` later uses to move
-        them to every other level -- which happens automatically as part
-        of this call, so there's no need to call :meth:`propagate`
-        manually afterward.
+        ``gdf`` does not join the hierarchy graph.
 
         Args:
-            gdf: External geometries and attributes to inject from.
-            level: Name of the level to inject the columns into.
-            columns: Column name or list of column names in ``gdf`` to
-                inject. If ``None``, every propagatable column is used.
-            agg: Aggregation strategy (or per-column mapping) used both
-                for this injection and registered for future propagation
-                of the column.
-            geoweight_by: Whether to weight overlaps by ``"area"`` or
-                ``"length"``. Auto-detected from ``gdf``'s geometry type
-                if not given.
-            upscale: Force the resampling direction. If ``None``, it is
-                inferred by comparing the median geoweight of ``gdf`` to
-                that of ``level``.
-            buffer: Optional buffer distance (in the hierarchy CRS'
-                units) applied to whichever side is polygonal, useful for
-                capturing near-miss overlaps (e.g. streets near block
-                boundaries).
-            fill_null: Value(s) used to fill nulls left after injection --
-                a scalar applied to every injected column, a per-column
-                mapping, or ``None`` to leave nulls as-is.
-            intersection_mode: Forwarded to :func:`get_id_mapping` --
-                overrides the legacy ``geoweighted``-derived default
-                ("exact" if geoweighted else "centroid"). Pass
-                ``"intersects"`` for a real geometry-touches test without
-                either the "centroid" mode's centroid-substitution
-                near-miss risk or "exact"'s much more expensive area-overlay
-                computation.
+            gdf: External geometries and attributes.
+            level: Level receiving the columns.
+            columns: Columns of ``gdf``; default all propagable ones.
+            agg: Strategy or per-column mapping; also registered for propagation.
+            geoweight_by: ``"area"`` or ``"length"``; default from the geometry type.
+            upscale: Force the direction; default compares median geoweights.
+            buffer: Buffer in metres on the coarser side; when upscaling, polygons become their outline.
+            fill_null: Scalar or per-column value for nulls; ``None`` keeps them.
+            intersection_mode: Forwarded to :func:`get_id_mapping`.
 
         Raises:
             Exception: If ``agg`` is not given.
@@ -109,18 +143,7 @@ class _GeoHierarchyDataMixin:
             is_geoweighted = getattr(agg, "geoweighted", False)
 
         if is_geoweighted or upscale is None:
-            if geoweight_by is None:
-                geom_types = (
-                    gdf.geometry.geom_type.str.replace("^Multi", "", regex=True)
-                    .drop_duplicates()
-                    .to_list()
-                )
-                geoweight_by = "area" if "Polygon" in geom_types else "length"
-
-            if geoweight_by == "area":
-                gdf["area"] = area(gdf)
-            else:
-                gdf["length"] = length(gdf)
+            geoweight_by = _add_geoweight(gdf, geoweight_by)
 
         tid = "_tid"
         gdf[tid] = np.arange(len(gdf))
@@ -132,54 +155,11 @@ class _GeoHierarchyDataMixin:
             )
             upscale = source_median < level_median
 
-        if buffer > 0:
-            if upscale:
-                dst_gdf = self.geometries[level].copy()
-                if "geometry_type" not in dst_gdf.columns:
-                    dst_gdf["geometry_type"] = dst_gdf.geometry.geom_type.str.replace(
-                        "^Multi", "", regex=True
-                    )
-                mask = dst_gdf["geometry_type"] == "Polygon"
-                dst_gdf = dst_gdf.to_crs(dst_gdf.estimate_utm_crs())
-                dst_gdf.geometry = dst_gdf.geometry.buffer(buffer, resolution=2)
-                dst_gdf.loc[mask, "geometry"] = dst_gdf.loc[mask, "geometry"].boundary
-                dst_gdf = dst_gdf.to_crs(self.crs).drop(columns=["geometry_type"])
-            else:
-                if "geometry_type" not in gdf.columns:
-                    gdf["geometry_type"] = gdf.geometry.geom_type.str.replace(
-                        "^Multi", "", regex=True
-                    )
-                mask = gdf["geometry_type"] == "Polygon"
-                gdf = gdf.to_crs(gdf.estimate_utm_crs())
-                gdf.geometry = gdf.geometry.buffer(buffer, resolution=2)
-                gdf.loc[mask, "geometry"] = gdf.loc[mask, "geometry"].boundary
-                gdf = gdf.to_crs(self.crs).drop(columns=["geometry_type"])
-        else:
-            dst_gdf = self.geometries[level]
+        mapping, gdf = self._outside_mapping(
+            gdf, level, tid, upscale, buffer, is_geoweighted, geoweight_by, intersection_mode
+        )
 
-        if upscale:
-            mapping = get_id_mapping(
-                gdf,
-                dst_gdf,
-                tid,
-                self.id_cols[level],
-                geoweighted=is_geoweighted,
-                how=geoweight_by,
-                intersection_mode=intersection_mode,
-            )
-        else:
-            mapping = get_id_mapping(
-                dst_gdf,
-                gdf,
-                self.id_cols[level],
-                tid,
-                geoweighted=is_geoweighted,
-                how=geoweight_by,
-                intersection_mode=intersection_mode,
-            )
-
-        # Injecting a column resets its propagation state to just this level,
-        # so it gets recomputed everywhere else on the next propagate().
+        # Injected columns restart from their native levels, so propagate() recomputes them.
         for col in columns:
             if col in self.columns:
                 self.columns[col]["derived_levels"].clear()
@@ -192,42 +172,57 @@ class _GeoHierarchyDataMixin:
             mapping = mapping.with_columns(mapping[tid].cast(df_pl[tid].dtype))
         joined = mapping.join(df_pl, on=tid)
 
-        if upscale:
-            if isinstance(agg, dict):
-                columns = [c for c in columns if c in agg]
-                exprs = [e for c in columns for e in agg[c].upscale_aggs([c])]
-                result = joined.group_by(self.id_cols[level]).agg(exprs)
-            else:
-                result = agg.upscale(joined, self.id_cols[level], columns)
-        else:
-            if isinstance(agg, dict):
-                columns = [c for c in columns if c in agg]
-                exprs = [e for c in columns for e in agg[c].downscale_exprs([c], tid)]
-                result = joined.with_columns(exprs) if exprs else joined
-                consolidate_exprs = [
-                    e for c in columns for e in agg[c].consolidate_downscale([c])
-                ]
-            else:
-                result = agg.downscale(joined, tid, columns)
-                consolidate_exprs = agg.consolidate_downscale(columns)
-            # 2026-09-06 bug fix (live report -- Hamburg's Zensus grid
-            # population replacement silently failing with "Reindexing only
-            # valid with uniquely valued Index objects"): a destination row
-            # in `level` can overlap more than one source row (e.g. an H3
-            # cell straddling two 100m Zensus grid squares), which leaves
-            # one FRAGMENT row per overlap in `result`, still keyed by the
-            # source id (`tid`), not consolidated by destination id at all.
-            # Without this group_by, the final `.join(..., on=self.id_cols[level])`
-            # below duplicates every such destination row once per fragment
-            # -- exactly the caller-facing symptom (a "population" column
-            # whose id index is no longer unique). `consolidate_downscale`
-            # exists specifically for this (e.g. `Sum` sums the fragments
-            # back together, since its downscaled shares are built to sum
-            # back to the source total) but was never actually being
-            # invoked here.
-            if consolidate_exprs:
-                result = result.group_by(self.id_cols[level]).agg(consolidate_exprs)
+        result, columns = _resample_joined(joined, agg, columns, self.id_cols[level], tid, upscale)
+        self._store_outside_columns(level, result, columns, fill_null)
+        self._register_outside_columns(level, columns, agg)
 
+    def _outside_mapping(
+        self,
+        gdf: gpd.GeoDataFrame,
+        level: str,
+        tid: str,
+        upscale: bool,
+        buffer: float,
+        is_geoweighted: bool,
+        geoweight_by: Optional[Literal["area", "length"]],
+        intersection_mode: Optional[Literal["centroid", "touches", "exact", "intersects"]],
+    ) -> Tuple[pl.DataFrame, gpd.GeoDataFrame]:
+        """Id mapping between ``gdf`` and the level (buffering the coarser side) and ``gdf`` as used.
+
+        Upscaling matches against the level's buffered outlines, downscaling against the whole buffered areas.
+        """
+        if buffer > 0:
+            if upscale:
+                dst_gdf = _buffered(self.geometries[level].copy(), buffer, self.crs, outline=True)
+            else:
+                gdf = _buffered(gdf, buffer, self.crs, outline=False)
+                dst_gdf = self.geometries[level]
+        else:
+            dst_gdf = self.geometries[level]
+
+        if upscale:
+            src, dst, src_id, dst_id = gdf, dst_gdf, tid, self.id_cols[level]
+        else:
+            src, dst, src_id, dst_id = dst_gdf, gdf, self.id_cols[level], tid
+        mapping = get_id_mapping(
+            src,
+            dst,
+            src_id,
+            dst_id,
+            geoweighted=is_geoweighted,
+            how=geoweight_by,
+            intersection_mode=intersection_mode,
+        )
+        return mapping, gdf
+
+    def _store_outside_columns(
+        self,
+        level: str,
+        result: pl.DataFrame,
+        columns: List[str],
+        fill_null: Union[int, float, Dict[str, Union[int, float]], None],
+    ) -> None:
+        """Join the resampled columns onto the level table and fill its nulls."""
         _idc = self.id_cols[level]
         if _idc in result.columns and result[_idc].dtype != self.levels[level][_idc].dtype:   # nothing met (empty result): its id column has no integer dtype
             result = result.with_columns(result[_idc].cast(self.levels[level][_idc].dtype))
@@ -254,12 +249,21 @@ class _GeoHierarchyDataMixin:
                 [pl.col(col).fill_null(fill) for col, fill in fill_null.items()]
             )
 
-        # ---------------- column registry ----------------
+    def _register_outside_columns(
+        self,
+        level: str,
+        columns: List[str],
+        agg: Union[AggregationStrategy, Dict[str, AggregationStrategy]],
+    ) -> None:
+        """Mark the columns native at ``level`` and register their strategies."""
+        # Register all columns first: set_aggregation propagates, and propagate() drops
+        # the values of columns not yet registered at this level.
         for col in columns:
             self._init_column(col)
             self.columns[col]["native_levels"].add(level)
             self.columns[col]["levels"].add(level)
 
+        for col in columns:
             if col in self.non_propagable_cols:
                 continue
 
@@ -280,8 +284,8 @@ class _GeoHierarchyDataMixin:
         level: str,
         agg: Union[AggregationStrategy, Dict[str, AggregationStrategy], None] = None,
         upscale: bool = True,
-        transform=None,
-        crs=None,
+        transform: Optional[rasterio.Affine] = None,
+        crs: Any = None,
     ) -> None:
         """Inject a raster band's values into a level as pixel-centroid points.
 

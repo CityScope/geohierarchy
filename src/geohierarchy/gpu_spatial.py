@@ -6,6 +6,7 @@ The candidates come from a shapely STRtree bounding-box query (C, fast); the exa
 (point, polygon) pair per GPU thread when a CUDA device is usable and the job is large (see ``_backend``), otherwise ``shapely.contains_xy`` on the CPU. Same result either way.
 """
 from __future__ import annotations
+from typing import Any, Tuple
 
 import numpy as np
 import shapely
@@ -68,7 +69,7 @@ def _flatten(polygons):
     return coords[:, 0], coords[:, 1], ring_start, ring_end, pstart, pend, order
 
 
-def point_polygon_pairs(x: np.ndarray, y: np.ndarray, polygons, force: str | None = None):
+def point_polygon_pairs(x: np.ndarray, y: np.ndarray, polygons: Any, force: str | None = None) -> Tuple[np.ndarray, np.ndarray]:
     """`(point_index, polygon_index)` arrays of every (point, polygon) with the point inside the polygon.
 
     Args:

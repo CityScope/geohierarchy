@@ -3,10 +3,11 @@
     array_module(n)   CuPy when a CUDA device works and `n` >= GPU_MIN_ROWS, else NumPy
     to_numpy(a)       a NumPy array whatever `a` is
 
-Same switch as `transitlos.flex.backend`: environment variable TRANSITLOS_DEVICE = cpu | cuda | auto (default auto). CuPy is imported lazily; a missing package, driver or
+Same switch as `transitlos.scoring.backend`: environment variable TRANSITLOS_DEVICE = cpu | cuda | auto (default auto). CuPy is imported lazily; a missing package, driver or
 device falls back to the CPU, never to an error.
 """
 from __future__ import annotations
+from typing import Any
 
 import os
 
@@ -32,7 +33,7 @@ def _cuda_ok() -> bool:
     return _state["ok"]
 
 
-def array_module(n: int = 0):
+def array_module(n: int = 0) -> Any:
     """The array library to use for ``n`` rows: CuPy when ``n`` reaches ``GPU_MIN_ROWS`` and a working CUDA device is
     found, NumPy otherwise.
 
@@ -49,7 +50,7 @@ def array_module(n: int = 0):
     return np
 
 
-def to_numpy(a):
+def to_numpy(a: Any) -> np.ndarray:
     """Bring an array back to the host as a NumPy array (CuPy arrays are copied from the GPU).
 
     Args:

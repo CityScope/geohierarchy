@@ -1,4 +1,6 @@
 """Spatial utilities for geohierarchy mapping and raster processing."""
+from __future__ import annotations
+from typing import Iterable
 
 import polars as pl
 import geopandas as gpd
@@ -8,6 +10,7 @@ import rasterio as rio
 from typing import Optional, Literal
 from pyproj import Geod
 import warnings
+from shapely.geometry.base import BaseGeometry
 
 
 
@@ -30,7 +33,7 @@ def pandas_to_polars(df: "pd.DataFrame") -> "pl.DataFrame":
         return pl.from_pandas(d)
 
 
-def geodesic_area(geom, geod=Geod(ellps="WGS84")) -> float:
+def geodesic_area(geom: BaseGeometry, geod: Geod = Geod(ellps="WGS84")) -> float:
     """Area of a polygon or multipolygon on the ellipsoid, in m2 (0 for other geometry types or an empty geometry).
 
     Args:
@@ -54,7 +57,7 @@ def geodesic_area(geom, geod=Geod(ellps="WGS84")) -> float:
     return 0.0
 
 
-def geodesic_perimeter(geom, geod=Geod(ellps="WGS84")) -> float:
+def geodesic_perimeter(geom: BaseGeometry, geod: Geod = Geod(ellps="WGS84")) -> float:
     """Perimeter of a polygon or multipolygon on the ellipsoid, in m (0 for other geometry types).
 
     Args:
@@ -78,7 +81,7 @@ def geodesic_perimeter(geom, geod=Geod(ellps="WGS84")) -> float:
     return 0.0
 
 
-def geodesic_length(geom, geod=Geod(ellps="WGS84")) -> float:
+def geodesic_length(geom: BaseGeometry, geod: Geod = Geod(ellps="WGS84")) -> float:
     """Length of a line or multiline on the ellipsoid, in m; for polygons, their perimeter.
 
     Args:
@@ -106,7 +109,7 @@ def is_utm_reasonable(
     gdf: gpd.GeoDataFrame | gpd.GeoSeries,
     max_width_m: float = 750_000,
     max_height_m: float = 2_000_000,
-    ellps=None,
+    ellps: Optional[str] = None,
 ) -> bool:
     """
     Check if a GeoDataFrame is reasonable for a single UTM projection.
@@ -148,11 +151,11 @@ def area(
     gdf: gpd.GeoDataFrame | gpd.GeoSeries,
     max_width_m: float = 750_000,
     max_height_m: float = 2_000_000,
-    ellps=None,
-    geod=Geod(ellps="WGS84"),
+    ellps: Optional[str] = None,
+    geod: Geod = Geod(ellps="WGS84"),
     line_area: int=0,
     point_area: int=0,
-):
+) -> pd.Series:
     """Compute per-geometry area in square meters, CRS-aware.
 
     Uses the CRS's own units directly if already projected; otherwise
@@ -203,10 +206,10 @@ def length(
     gdf: gpd.GeoDataFrame | gpd.GeoSeries,
     max_width_m: float = 750_000,
     max_height_m: float = 2_000_000,
-    ellps=None,
-    geod=Geod(ellps="WGS84"),
+    ellps: Optional[str] = None,
+    geod: Geod = Geod(ellps="WGS84"),
     point_length: int=0,
-):
+) -> pd.Series:
     """Compute per-geometry length in meters, CRS-aware.
 
     Same reprojection/fallback strategy as :func:`area`, applied to
@@ -248,7 +251,7 @@ def length(
     return res
 
 
-def get_geometry_types(gdf) -> list:
+def get_geometry_types(gdf: gpd.GeoDataFrame) -> list:
     """The base geometry types present (``Multi*`` counted as its single type), e.g. ``{"Polygon", "Point"}``.
 
     Args:
@@ -351,62 +354,22 @@ def get_id_mapping(
         Literal["centroid", "touches", "exact", "intersects"]
     ] = None,
 ) -> pl.DataFrame:
-    """
-    Creates a mapping table between two geometry levels.
+    """Pair source rows with destination rows, with a weight per pair.
 
     Args:
-        src_gdf (gpd.GeoDataFrame): Source geometry (finer).
-        dst_gdf (gpd.GeoDataFrame): Destination geometry (coarser).
-        src_id (str): ID column in source layer.
-        dst_id (str): ID column in destination layer.
-        geoweighted (bool): Legacy flag, kept for backward compatibility.
-            Ignored whenever ``intersection_mode`` is given explicitly;
-            otherwise ``True`` behaves like ``intersection_mode="exact"``
-            and ``False`` like ``intersection_mode="centroid"``.
-        how: ``"area"`` or ``"length"``, forwarded to the ``"exact"`` path.
-        intersection_mode: How ``src`` rows are paired with ``dst`` rows:
-
-            - ``"centroid"``: a source polygon belongs to whichever
-              destination polygon contains its centroid (this is the
-              original, cheap ``geoweighted=False`` behavior). Every
-              matched row gets ``_geoweight = 1.0``.
-            - ``"touches"``: a source geometry belongs to *every*
-              destination polygon that contains it (full containment, not
-              just border-touching). If a source row is contained by ``N``
-              destination rows, its ``_geoweight`` is ``1/N`` -- downstream
-              additive aggregations (e.g. :class:`~geohierarchy.aggregation.Sum`)
-              split its value across those ``N`` claims, while averaging
-              aggregations (e.g. :class:`~geohierarchy.aggregation.Mean`)
-              naturally average instead of divide, since the weights are
-              equal.
-            - ``"exact"``: like ``"touches"``, but ``_geoweight`` is the
-              real intersection area (or length) fraction between each
-              matched pair, not a plain ``1/N`` split (this is the
-              original ``geoweighted=True`` behavior).
-            - ``"intersects"``: a source geometry belongs to *every*
-              destination polygon it geometrically touches at all --
-              real ``predicate="intersects"`` on the original geometry, no
-              centroid substitution -- with every match getting
-              ``_geoweight = 1.0`` (no ``1/N`` split, no area-fraction
-              overlay). 2026-09-01 fix: this is what ``"centroid"`` was
-              always *meant* to approximate for a caller aggregating an
-              attribute like transit-access level_of_service onto census
-              polygons ("population weighted average of every hexagon cell
-              touching this polygon") -- a hexagon whose true footprint
-              overlaps a small/oddly-shaped polygon but whose *centroid*
-              happens to fall just outside it (common for census blocks
-              comparable in size to a single hexagon) was silently dropped
-              from that polygon's aggregate, which could paint a real
-              transit-served block with a wrong 0 despite every hexagon
-              actually covering it showing real access. Costs the same
-              index-based ``gpd.sjoin`` as ``"centroid"`` (no expensive
-              ``gpd.overlay``), so it is not the slow path ``"exact"`` is.
-
-            If ``None`` (default), falls back to the legacy ``geoweighted``
-            bool for backward compatibility.
+        src_gdf: Source (finer) geometry.
+        dst_gdf: Destination (coarser) geometry.
+        src_id: Id column of ``src_gdf``.
+        dst_id: Id column of ``dst_gdf``.
+        geoweighted: Only used without ``intersection_mode``: True means ``"exact"``, False ``"centroid"``.
+        how: ``"area"`` or ``"length"`` for ``"exact"``; default from the geometry type.
+        intersection_mode: ``"centroid"`` (one destination per row, polygons by centroid, weight 1),
+            ``"touches"`` (every destination containing the row, weight 1/N),
+            ``"intersects"`` (every destination it intersects, weight 1),
+            ``"exact"`` (weight is the fraction of the source area or length inside).
 
     Returns:
-        pl.DataFrame: Mapping table with [src_id, dst_id, geoweight].
+        DataFrame [src_id, dst_id, _geoweight].
     """
     src = src_gdf[[src_id, "geometry"]].copy()
     dst = dst_gdf[[dst_id, "geometry"]].copy()
@@ -418,101 +381,104 @@ def get_id_mapping(
         intersection_mode = "exact" if geoweighted else "centroid"
 
     if intersection_mode == "touches":
-        if "geometry_type" not in src.columns:
-            src["geometry_type"] = src.geometry.geom_type.str.replace(
-                "^Multi", "", regex=True
-            )
-        # Full containment (not just centroid-in-polygon): a destination
-        # polygon "touches" (claims) a source row whenever it geometrically
-        # contains it. `predicate="within"` on the *original* src geometry
-        # (no centroid substitution) means a source row can legitimately
-        # match more than one destination row (e.g. it straddles a
-        # destination boundary and is reported as contained by both, or the
-        # destination layer has overlapping polygons).
-        joined = gpd.sjoin(src, dst, predicate="within", how="inner")
-        mapping = joined[[src_id, dst_id]].drop_duplicates()
-        counts = mapping.groupby(src_id)[dst_id].transform("count")
-        mapping = mapping.assign(_geoweight=1.0 / counts)
-        return pl.from_pandas(mapping)
-
-    if intersection_mode == "intersects":
-        # Real geometry-to-geometry intersects test -- no centroid
-        # substitution (unlike "centroid" below) and no area/length overlay
-        # (unlike "exact"). A source row can legitimately match more than
-        # one destination row (it straddles a boundary); each match counts
-        # fully (`_geoweight = 1.0`), matching `"touches"`'s per-row full
-        # weight but without requiring full containment.
+        mapping = _contained_mapping(src, dst, src_id, dst_id)
+    # "intersects": real geometry test, each match weighs 1.
+    elif intersection_mode == "intersects":
         joined = gpd.sjoin(src, dst, predicate="intersects", how="inner")
         mapping = joined[[src_id, dst_id]].drop_duplicates()
         mapping = mapping.assign(_geoweight=1.0)
-        return pl.from_pandas(mapping)
-
-    if intersection_mode == "exact":
-        if how is None:
-            if "geometry_type" in src.columns:
-                geom_types = src["geometry_type"].drop_duplicates().to_list()
-            else:
-                geom_types = (
-                    src.geometry.geom_type.str.replace("^Multi", "", regex=True)
-                    .drop_duplicates()
-                    .to_list()
-                )
-
-            if "Polygon" in geom_types:
-                how = "area"
-            else:
-                how = "length"
-
-        # Use cached area if available to avoid re-calculating
-        if how == "area":
-            if "area" in src_gdf.columns:
-                src["area"] = src_gdf["area"]
-            else:
-                src["area"] = area(src.geometry, point_area=0, line_area=0)
-        else:
-            if "length" in src_gdf.columns:
-                src["length"] = src_gdf["length"]
-            else:
-                src["length"] = length(src.geometry, point_length=0)
-
-        if how == "area" and bool((src.geometry.geom_type.isin(["Polygon", "MultiPolygon"])).all()) and bool((dst.geometry.geom_type.isin(["Polygon", "MultiPolygon"])).all()):
-            try:
-                return pl.from_pandas(_exact_area_mapping(src, dst, src_id, dst_id))
-            except Exception:  # noqa: BLE001 -- never worse than before: fall back to the overlay
-                pass
-        inter = gpd.overlay(src, dst, how="intersection", keep_geom_type=False)
-        if how == "area":
-            inter["_geoweight"] = np.where(
-                inter["area"] > 0,
-                area(inter.geometry, point_area=0, line_area=0) / inter["area"],
-                0.0,
-            )
-        else:
-            inter["_geoweight"] = np.where(
-                inter["length"] > 0,
-                length(inter.geometry, point_length=0) / inter["length"],
-                0.0,
-            )
-
-        mapping = inter[[src_id, dst_id, "_geoweight"]]
+    elif intersection_mode == "exact":
+        mapping = _fraction_mapping(src, dst, src_gdf, src_id, dst_id, how)
     else:
-        if "geometry_type" not in src.columns:
-            src["geometry_type"] = src.geometry.geom_type.str.replace(
-                "^Multi", "", regex=True
-            )
-
-        mask = src["geometry_type"] == "Polygon"
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            src.loc[mask, "geometry"] = src.loc[mask, "geometry"].centroid
-
-        joined = gpd.sjoin(src, dst, predicate="intersects", how="inner")
-        mapping = joined[[src_id, dst_id]].drop_duplicates(
-            subset=[src_id], keep="first"
-        )
-        mapping["_geoweight"] = 1.0
-
+        mapping = _centroid_mapping(src, dst, src_id, dst_id)
     return pl.from_pandas(mapping)
+
+
+def _set_geometry_type(src: gpd.GeoDataFrame) -> None:
+    """Add ``geometry_type`` (without "Multi") in place unless present."""
+    if "geometry_type" not in src.columns:
+        src["geometry_type"] = src.geometry.geom_type.str.replace(
+            "^Multi", "", regex=True
+        )
+
+
+def _contained_mapping(src: gpd.GeoDataFrame, dst: gpd.GeoDataFrame, src_id: str, dst_id: str) -> pd.DataFrame:
+    """Every destination that contains a source geometry, weight 1/N."""
+    _set_geometry_type(src)
+    # Full containment on the original geometry: a row may match several destinations.
+    joined = gpd.sjoin(src, dst, predicate="within", how="inner")
+    mapping = joined[[src_id, dst_id]].drop_duplicates()
+    counts = mapping.groupby(src_id)[dst_id].transform("count")
+    return mapping.assign(_geoweight=1.0 / counts)
+
+
+def _centroid_mapping(src: gpd.GeoDataFrame, dst: gpd.GeoDataFrame, src_id: str, dst_id: str) -> pd.DataFrame:
+    """First destination intersecting each source (polygons replaced by centroid), weight 1."""
+    _set_geometry_type(src)
+    mask = src["geometry_type"] == "Polygon"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        src.loc[mask, "geometry"] = src.loc[mask, "geometry"].centroid
+
+    joined = gpd.sjoin(src, dst, predicate="intersects", how="inner")
+    mapping = joined[[src_id, dst_id]].drop_duplicates(
+        subset=[src_id], keep="first"
+    )
+    mapping["_geoweight"] = 1.0
+    return mapping
+
+
+def _fraction_mapping(
+    src: gpd.GeoDataFrame,
+    dst: gpd.GeoDataFrame,
+    src_gdf: gpd.GeoDataFrame,
+    src_id: str,
+    dst_id: str,
+    how: Optional[str],
+) -> pd.DataFrame:
+    """Weight each pair by the share of the source's area (or length) inside the destination."""
+    if how is None:
+        if "geometry_type" in src.columns:
+            geom_types = src["geometry_type"].drop_duplicates().to_list()
+        else:
+            geom_types = (
+                src.geometry.geom_type.str.replace("^Multi", "", regex=True)
+                .drop_duplicates()
+                .to_list()
+            )
+        how = "area" if "Polygon" in geom_types else "length"
+
+    # Use cached area if available to avoid re-calculating
+    if how == "area":
+        if "area" in src_gdf.columns:
+            src["area"] = src_gdf["area"]
+        else:
+            src["area"] = area(src.geometry, point_area=0, line_area=0)
+    else:
+        if "length" in src_gdf.columns:
+            src["length"] = src_gdf["length"]
+        else:
+            src["length"] = length(src.geometry, point_length=0)
+
+    if how == "area" and bool((src.geometry.geom_type.isin(["Polygon", "MultiPolygon"])).all()) and bool((dst.geometry.geom_type.isin(["Polygon", "MultiPolygon"])).all()):
+        try:
+            return _exact_area_mapping(src, dst, src_id, dst_id)
+        except Exception:  # noqa: BLE001 -- never worse than before: fall back to the overlay
+            pass
+    inter = gpd.overlay(src, dst, how="intersection", keep_geom_type=False)
+    if how == "area":
+        inter["_geoweight"] = np.where(
+            inter["area"] > 0,
+            area(inter.geometry, point_area=0, line_area=0) / inter["area"],
+            0.0,
+        )
+    else:
+        inter["_geoweight"] = np.where(
+            inter["length"] > 0,
+            length(inter.geometry, point_length=0) / inter["length"],
+            0.0,
+        )
+    return inter[[src_id, dst_id, "_geoweight"]]
 
 
 def get_knn_mapping(
@@ -649,7 +615,7 @@ def h3_cells(
     return gpd.GeoDataFrame({"h3": ids}, geometry=geoms, crs="EPSG:4326")
 
 
-def h3_cells_from_ids(cell_ids) -> gpd.GeoDataFrame:
+def h3_cells_from_ids(cell_ids: Iterable[str]) -> gpd.GeoDataFrame:
     """Build polygons for an explicit, already-known list of H3 cell ids.
 
     Unlike :func:`h3_cells` (which *discovers* the cells covering a

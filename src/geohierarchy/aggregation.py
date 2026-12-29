@@ -8,6 +8,7 @@ Rules:
 - IMPORTANT: if all values are null → result is null (NOT 0)
 - IMPORTANT: weighted ops drop rows where value OR weight are null
 """
+from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from typing import List, Optional
@@ -34,7 +35,7 @@ def _valid(v: pl.Expr, w: pl.Expr | None = None) -> pl.Expr:
     return mask
 
 
-def sum_agg(column_name: str, weight_column=None, geoweighted: bool=False):
+def sum_agg(column_name: str, weight_column: Optional[str] = None, geoweighted: bool=False) -> pl.Expr:
     """Group-by expression for a (weighted) sum: ``sum(value * weight)`` over the valid rows.
 
     Rows whose value (or weight) is null or NaN are ignored; a group with no valid row gives null, not 0.
@@ -68,22 +69,8 @@ def sum_agg(column_name: str, weight_column=None, geoweighted: bool=False):
 
     n_rows = mask.sum()
 
-    # Bug fix (2026-09-04, live user report + verified: a synthetic 2-cell
-    # example with a cell split 50/50 across two destination polygons
-    # returned totals of 26.67 and 20 for true values of 20 and 10 -- a
-    # ~55%/100% inflation, and NOT a coincidence of that example: this
-    # extra `* (n_rows / sum_w)` factor has no correct interpretation for
-    # an area-weighted SUM. It looks like a stray leftover from a weighted
-    # MEAN's normalization (`mean_agg` correctly divides by `sum_w`, no
-    # `n_rows` involved) accidentally applied here too. The correct
-    # geoweighted/weighted sum is simply `sum(v * eff_w)` -- each row's
-    # value already scaled by its own effective weight (e.g. the real
-    # area-overlap fraction for `geoweighted=True`), nothing more. This was
-    # the actual `Sum(geoweighted=True, intersection_mode="exact")` path
-    # `add_vector_data` uses for every real "area-weighted population"
-    # census-polygon aggregation in this codebase -- verified live,
-    # `sum_agg` (not `sum_expr`, which is unused in production) is exactly
-    # what `Sum.upscale_aggs` -> `GeoHierarchy.add_vector_data` calls.
+    # Values already carry their effective weight (e.g. overlap fraction), so
+    # there is no n_rows / sum_w normalisation: only a mean needs one.
     return (
         pl.when(n_rows > 0)
         .then((v * eff_w).filter(mask).sum())
@@ -92,7 +79,7 @@ def sum_agg(column_name: str, weight_column=None, geoweighted: bool=False):
     )
 
 
-def sum_expr(column_name: str, group_col, weight_column=None, geoweighted: bool=False):
+def sum_expr(column_name: str, group_col: str, weight_column: Optional[str] = None, geoweighted: bool=False) -> pl.Expr:
     """Window version of :func:`sum_agg`: the group's (weighted) sum broadcast to each of its rows.
 
     Args:
@@ -125,8 +112,7 @@ def sum_expr(column_name: str, group_col, weight_column=None, geoweighted: bool=
 
     n_rows = mask.sum().over(group_col)
 
-    # Same bug fix as `sum_agg` above -- see its comment. `sum_expr` is
-    # unused elsewhere in this codebase currently, but kept consistent.
+    # No n_rows / sum_w normalisation, as in `sum_agg`.
     return (
         pl.when(n_rows > 0)
         .then((v * eff_w).filter(mask).sum().over(group_col))
@@ -135,7 +121,7 @@ def sum_expr(column_name: str, group_col, weight_column=None, geoweighted: bool=
     )
 
 
-def mean_agg(column_name: str, weight_column=None, geoweighted: bool=False):
+def mean_agg(column_name: str, weight_column: Optional[str] = None, geoweighted: bool=False) -> pl.Expr:
     """Group-by expression for a (weighted) mean: ``sum(value * weight) / sum(weight)`` over the valid rows.
 
     Args:
@@ -171,7 +157,7 @@ def mean_agg(column_name: str, weight_column=None, geoweighted: bool=False):
     return pl.when(den > 0).then(num / den).otherwise(None).alias(column_name)
 
 
-def mean_expr(column_name: str, group_col, weight_column=None, geoweighted: bool=False):
+def mean_expr(column_name: str, group_col: str, weight_column: Optional[str] = None, geoweighted: bool=False) -> pl.Expr:
     """Window version of :func:`mean_agg`: the group's (weighted) mean broadcast to each of its rows.
 
     Args:
@@ -208,7 +194,7 @@ def mean_expr(column_name: str, group_col, weight_column=None, geoweighted: bool
     return pl.when(den > 0).then(num / den).otherwise(None).alias(column_name)
 
 
-def divide_expr(column_name: str, group_col, weight_column=None, geoweighted: bool=False):
+def divide_expr(column_name: str, group_col: str, weight_column: Optional[str] = None, geoweighted: bool=False) -> pl.Expr:
     """Split a group's total across its rows in proportion to their weights: ``value * weight / sum(weight)``.
 
     Used to downscale additive columns: the shares of a group add back up to its total.
@@ -461,9 +447,12 @@ def aggregation_strategy(
 class Sum(AggregationStrategy):
     """Additive quantities such as population or vehicle counts.
 
-    Upscaling sums the (optionally weighted) values; downscaling splits a
-    coarse total proportionally across destination rows using the same
-    weights, so totals are preserved in both directions.
+    Upscaling sums the (optionally weighted) values. Downscaling splits each coarse value by the weights; without
+    weights, rows get equal shares, whatever their size. Totals are kept: what a coarse row without children held is
+    spread over the others.
+
+    In :class:`~geohierarchy.core.GeoHierarchy` with ``capacity_split`` (default), propagation between two area levels
+    without ``weight_column`` splits by covered area instead, and the uncovered part stays unassigned.
     """
 
     def __init__(

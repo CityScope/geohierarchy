@@ -14,6 +14,7 @@ Order of the rules for a column ``c`` that must be filled at ``target``:
 Only levels whose column is native are candidates: a filled level already carries the value of its own source. The measures work on polygons, H3 cells and rasters.
 """
 from __future__ import annotations
+from typing import TYPE_CHECKING
 
 from typing import Optional
 
@@ -22,6 +23,9 @@ import numpy as np
 
 from geohierarchy import connections as _cn
 
+if TYPE_CHECKING:
+    from .core import GeoHierarchy
+
 
 def _unit_size(h, level: str) -> float:
     """Median area of the units of a level (square metres)."""
@@ -29,7 +33,7 @@ def _unit_size(h, level: str) -> float:
     return float(np.median(a)) if len(a) else float("inf")
 
 
-def rank_sources(h, column: str, target: str, aoi: Optional[gpd.GeoDataFrame] = None) -> list[str]:
+def rank_sources(h: GeoHierarchy, column: str, target: str, aoi: Optional[gpd.GeoDataFrame] = None) -> list[str]:
     """Levels to resample ``column`` from for ``target``, best first.
 
     Args:

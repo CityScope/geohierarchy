@@ -4,6 +4,7 @@ version = "1.0.0"
 description = "A high-performance hierarchical geospatial data management library using Polars and GeoPandas, inspired by h3-toolkit."
 readme = "README.md"
 requires-python = ">=3.10"
+license = "EUPL-1.2"
 authors = [
     { name = "Miguel Ureña Pliego" }
 ]
@@ -17,17 +18,10 @@ dependencies = [
     "shapely>=2.0.0",
     "numpy>=1.24.0",
     "pandas>=2.3.3",
-    "folium>=0.16.0",
-    "branca>=0.7.0",
-    "mercantile>=1.2.1",
-    "mapbox-vector-tile>=2.0.1",
+    "mercantile>=1.2.1",   # pycensus imports it without declaring it
     "scipy>=1.11.0",
     "h3>=4.0.0",
     "pyproj>=3.5.0",
-    "freestiler>=0.2.0",
-    "pmtiles>=3.7.0",
-    "tqdm>=4.67.1",
-    "matplotlib>=3.8.0",   # geohierarchy.maps.general_map
     "pycountry>=24.6.1",   # geohierarchy.geocoding
     "requests>=2.31.0",    # geohierarchy.geocoding
 ]

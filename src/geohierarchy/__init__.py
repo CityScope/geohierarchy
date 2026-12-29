@@ -28,7 +28,10 @@ from .spatial_cache import (
     save_mapping,
 )
 
+from .sphere import sphere_xyz
+
 __all__ = [
+    "sphere_xyz",
     "cache_root",
     "get_cache_dir",
     "package_cache_dir",

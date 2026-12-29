@@ -18,6 +18,7 @@ The rules (docs/COLUMN_NAMES.md, section 7):
   units by that fraction and nothing is lost.
 """
 from __future__ import annotations
+from typing import Any, Iterable
 
 from typing import Optional
 
@@ -85,7 +86,7 @@ def _h3_ids(layer):
     return [str(x) for x in v] if v and isinstance(v[0], str) else None
 
 
-def area_stats(layer) -> dict:
+def area_stats(layer: Any) -> dict:
     """``{"median", "max", "min"}`` of the areas (m2) of a layer: a GeoDataFrame of polygons (census units, building footprints, H3 hexagons), a list of H3 cell ids, or an H3
     resolution (all the cells of a resolution have about the same area)."""
     import h3
@@ -100,7 +101,7 @@ def area_stats(layer) -> dict:
     return {"median": float(np.median(a)), "max": float(a.max()), "min": float(a.min())} if len(a) else {"median": 0.0, "max": 0.0, "min": 0.0}
 
 
-def cells_to_gdf(cells) -> gpd.GeoDataFrame:
+def cells_to_gdf(cells: Iterable) -> gpd.GeoDataFrame:
     """Hexagon polygons (EPSG:4326) of H3 cell ids."""
     import h3
     from shapely.geometry import Polygon
@@ -109,7 +110,7 @@ def cells_to_gdf(cells) -> gpd.GeoDataFrame:
     return gpd.GeoDataFrame({"h3": ids}, geometry=[Polygon([(lng, lat) for lat, lng in h3.cell_to_boundary(c)]) for c in ids], crs=4326)
 
 
-def choose_method(fine, coarse: gpd.GeoDataFrame, weight: Optional[str] = None, tolerance: float = TOLERANCE, nested: Optional[bool] = None) -> dict:
+def choose_method(fine: Any, coarse: gpd.GeoDataFrame, weight: Optional[str] = None, tolerance: float = TOLERANCE, nested: Optional[bool] = None) -> dict:
     """``{"method", "error", "reason", "fine_area", "coarse_area"}``: centroid or exact intersection for assigning ``fine`` to ``coarse``.
 
     Args:
@@ -137,7 +138,7 @@ def choose_method(fine, coarse: gpd.GeoDataFrame, weight: Optional[str] = None, 
     return {"method": "intersection", "error": err, "reason": f"a centroid would misplace {err:.1%} of the weight (tolerance {tolerance:.0%})", **stats}
 
 
-def assign(fine, coarse: gpd.GeoDataFrame, method: Optional[str] = None, **kw) -> pd.DataFrame:
+def assign(fine: Any, coarse: gpd.GeoDataFrame, method: Optional[str] = None, **kw: Any) -> pd.DataFrame:
     """One row per (fine, coarse) pair: ``fine`` and ``coarse`` (row positions) and ``fraction`` of the fine unit that goes to that coarse unit (the fractions of a fine unit add up to 1).
 
     Args:

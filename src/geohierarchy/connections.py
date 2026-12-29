@@ -11,6 +11,7 @@ A connection is **complete** when every fine unit lies inside one coarse unit, t
 (``tol_m`` absorbs boundary differences between sources). The measures read the polygons, cells or pixels a resample needs anyway, so they are cheap to repeat for every AOI.
 """
 from __future__ import annotations
+from typing import Any
 
 from dataclasses import dataclass
 from typing import Optional, Union
@@ -61,7 +62,7 @@ Layer = Union[PolygonLayer, H3Layer, RasterLayer]
 _H3_COLS = ("h3", "h3_id", "h3_cell", "cell", "cell_id", "h3_index")
 
 
-def detect_layer(obj, crs=None) -> Layer:
+def detect_layer(obj: Any, crs: Any = None) -> Layer:
     """Recognise the kind of a level from what it is.
 
     Accepted: a ``GeoDataFrame`` (polygons); an already built layer; a ``uint64`` array of H3 cells, or a data frame with an H3 column

@@ -117,44 +117,20 @@ class _GeoHierarchyLevelsMixin:
         child: Optional[_LevelNames] = None,
         geoweight_by: Optional[Literal["area", "length"]] = None,
     ) -> None:
-        """Add a spatial level (a hierarchy layer) built from a GeoDataFrame.
+        """Add a hierarchy level from a GeoDataFrame and propagate.
 
-        The geometry is reprojected to the hierarchy's CRS, and derived
-        geometry metadata (area, length, bounds, centroid, geometry type)
-        is computed and stored as non-propagable columns. The remaining
-        columns become candidate propagation columns and must each resolve
-        to an aggregation strategy, either supplied here via ``agg`` or
-        registered separately with :meth:`set_aggregation`.
-
-        This triggers :meth:`propagate` itself, so there's no need to call
-        it manually afterward. If ``parent``/``child`` connects this level
-        to levels that already hold propagated (non-native) values, those
-        values are dropped first and recomputed, since the new edge might
-        now offer a higher-priority source (a child always outranks a
-        parent -- see :meth:`propagate`).
+        The geometry is reprojected; area, length, bounds, centroid and type are stored as
+        non-propagable columns. Linking to levels with derived values recomputes them.
 
         Args:
-            name: Unique name for the level.
-            gdf: Source geometries and attributes for the level.
-            id_col: Name of an existing column in ``gdf`` to use as the
-                unique id. If ``None``, a positional id is generated.
-            agg: Aggregation strategy applied to every propagatable column
-                in ``gdf`` if a single :class:`AggregationStrategy` is
-                given, or a per-column mapping if a dict is given. Either
-                way it's registered column-wide (via
-                :meth:`set_aggregation`), so it keeps applying to that
-                column at every level it later propagates from, not just
-                this one. If ``None``, a strategy must already be
-                registered for each column (a warning is emitted
-                otherwise).
-            parent: Name or list of names of this level's parent(s) in the
-                level graph. A level may have any number of parents.
-            child: Name or list of names of this level's child(ren) in the
-                level graph. A level may have any number of children.
-            geoweight_by: Whether to weight spatial overlaps by ``"area"``
-                or ``"length"`` when this level acts as the source of a
-                geoweighted aggregation. Defaults to ``"area"`` for
-                polygonal geometries and ``"length"`` otherwise.
+            name: Unique level name.
+            gdf: Geometries and attributes.
+            id_col: Existing unique id column; default a positional id.
+            agg: Strategy or per-column mapping, registered column-wide;
+                columns without one are warned about.
+            parent: Parent level name or names.
+            child: Child level name or names.
+            geoweight_by: ``"area"`` or ``"length"``; default from the geometry type.
         """
 
         self._init_level(name)

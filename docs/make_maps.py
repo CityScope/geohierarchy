@@ -8,8 +8,8 @@ from pathlib import Path
 import geopandas as gpd
 
 from geohierarchy import GeoHierarchy, Sum, h3_cells
-from geohierarchy.maps.folium.render import HierarchyMap
-from geohierarchy.maps.maplibre.render import save_maplibre
+from fancymaps.map.hierarchy import HierarchyMap
+from fancymaps.map.maplibre import save_maplibre
 
 OUT = Path(__file__).resolve().parent / "maps"
 FILES = Path(__file__).resolve().parents[1] / "tests" / "test_files"   # real US Census boundaries

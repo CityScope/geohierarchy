@@ -27,6 +27,7 @@ the worse of the two classes. All weights and limits are the defaults of ``Resol
     rs.share_high(res, weights)                                            # how much of the population has high-resolution data
 """
 from __future__ import annotations
+from typing import Any, Tuple
 
 from dataclasses import dataclass, field, replace
 from typing import Mapping, Optional, Sequence
@@ -65,7 +66,7 @@ class ResolutionRules:
     medium_area_km2: float = 20.0
     low_area_km2: float = 100.0
 
-    def replace(self, **kw) -> "ResolutionRules":
+    def replace(self, **kw: Any) -> "ResolutionRules":
         """A copy with some fields changed (``rules.replace(medium_max=25, weights={...})``)."""
         return replace(self, **kw)
 
@@ -75,7 +76,7 @@ DEFAULT_RULES = ResolutionRules()
 LAND_CODES = (11, 12, 13, 21, 22, 23, 30)
 
 
-def cell_weights(smod, rules: ResolutionRules = DEFAULT_RULES) -> np.ndarray:
+def cell_weights(smod: np.ndarray, rules: ResolutionRules = DEFAULT_RULES) -> np.ndarray:
     """Rural-equivalent weight of every 1 km cell from its SMOD code (``rules.weights``; any other code weighs 0)."""
     c = np.asarray(smod, np.int64)
     out = np.zeros(c.shape)
@@ -84,7 +85,7 @@ def cell_weights(smod, rules: ResolutionRules = DEFAULT_RULES) -> np.ndarray:
     return out
 
 
-def equivalent_cells(polygon_of_cell, smod, n_polygons: int, rules: ResolutionRules = DEFAULT_RULES):
+def equivalent_cells(polygon_of_cell: np.ndarray, smod: np.ndarray, n_polygons: int, rules: ResolutionRules = DEFAULT_RULES) -> Tuple[np.ndarray, np.ndarray]:
     """Rural-equivalent cells and number of cells of every polygon.
 
     Args:
@@ -102,7 +103,7 @@ def equivalent_cells(polygon_of_cell, smod, n_polygons: int, rules: ResolutionRu
     return np.bincount(ix[land], weights=w[land], minlength=n_polygons), np.bincount(ix[land], minlength=n_polygons).astype(np.int64)
 
 
-def polygon_resolution(equivalent, n_cells=None, area_km2=None, rules: ResolutionRules = DEFAULT_RULES) -> np.ndarray:
+def polygon_resolution(equivalent: np.ndarray, n_cells: Optional[np.ndarray] = None, area_km2: Optional[np.ndarray] = None, rules: ResolutionRules = DEFAULT_RULES) -> np.ndarray:
     """Resolution label of every native polygon (rules in the module docstring).
 
     Args:
@@ -128,7 +129,7 @@ def polygon_resolution(equivalent, n_cells=None, area_km2=None, rules: Resolutio
     return lab.astype(np.int8)
 
 
-def to_cells(polygon_label, polygon_of_cell) -> np.ndarray:
+def to_cells(polygon_label: Sequence, polygon_of_cell: np.ndarray) -> np.ndarray:
     """Label of every cell: the label of the native polygon it falls in (``-1`` where the cell has no polygon).
 
     Args:
@@ -144,7 +145,7 @@ COUNT, SURVEY, ACCURATE_MODEL, MODEL = 3, 2, 1, 0   # quality of a source: a cou
 
 
 def coalesce(values: Sequence, resolutions: Sequence, quality: Optional[Sequence[int]] = None, submunicipal: Optional[Sequence] = None,
-             priority: Optional[Sequence[int]] = None):
+             priority: Optional[Sequence[int]] = None) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Combine several sources of one quantity into the plain-name column: the winner of the naming conflict in every cell.
 
     Every source keeps its own prefixed column; this only decides which one fills the plain name. In each cell, in this order:
@@ -186,12 +187,12 @@ def coalesce(values: Sequence, resolutions: Sequence, quality: Optional[Sequence
     res = np.where(ok, r[np.maximum(chosen, 0), cols], -1).astype(np.int8)
     return out, chosen, res
 
-def at_least(resolution, minimum: int = HIGH) -> np.ndarray:
+def at_least(resolution: np.ndarray, minimum: int = HIGH) -> np.ndarray:
     """Mask of the cells whose data has at least ``minimum`` resolution (e.g. the cells a fit with detailed sources may use)."""
     return np.asarray(resolution) >= minimum
 
 
-def share_high(resolution, weight=None, minimum: int = HIGH) -> float:
+def share_high(resolution: np.ndarray, weight: Optional[np.ndarray] = None, minimum: int = HIGH) -> float:
     """Share (0-1) of the weight (cells when ``None``) that has at least ``minimum`` resolution; cells without a label (-1) count in the total."""
     r = np.asarray(resolution)
     w = np.ones(len(r)) if weight is None else np.nan_to_num(np.asarray(weight, float))

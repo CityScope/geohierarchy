@@ -14,6 +14,8 @@ naturally weighted by the length of line inside each polygon, not by area.
 """
 
 from __future__ import annotations
+from typing import TYPE_CHECKING, Mapping
+from typing import Any
 
 from typing import Dict, List, Optional, Sequence, Union
 
@@ -24,6 +26,9 @@ import polars as pl
 from .aggregation import AggregationStrategy, Max, Mean
 from .core import GeoHierarchy
 
+if TYPE_CHECKING:
+    from scipy.spatial import cKDTree
+
 
 def edges_to_level(
     edges_gdf: gpd.GeoDataFrame,
@@ -32,7 +37,7 @@ def edges_to_level(
     columns: Union[str, List[str]],
     agg: Union[AggregationStrategy, Dict[str, AggregationStrategy], None] = None,
     geometry_col: str = "geometry",
-    crs=None,
+    crs: Any = None,
 ) -> gpd.GeoDataFrame:
     """Aggregate columns from a line-geometry GeoDataFrame onto a polygon level.
 
@@ -148,6 +153,109 @@ def _densify_lines(edges_proj: gpd.GeoDataFrame, columns: Sequence[str], step_m:
     return np.column_stack([all_x, all_y]), values
 
 
+def _sample_tree(edges_gdf: gpd.GeoDataFrame, columns: Sequence[str], resolution: int, margin_m: float):
+    """KD-tree of line samples in a projected CRS: (crs, tree, sample values, cell edge length, search radius)."""
+    import h3
+    from scipy.spatial import cKDTree
+
+    edges_proj = (
+        edges_gdf
+        if edges_gdf.crs is not None and edges_gdf.crs.is_projected
+        else edges_gdf.to_crs(edges_gdf.estimate_utm_crs())
+    )
+    edge_len_m = h3.average_hexagon_edge_length(resolution, unit="m")
+    radius = margin_m + 2 * edge_len_m
+    step_m = max(edge_len_m / 2, 5.0)
+
+    point_xy, point_values = _densify_lines(edges_proj, columns, step_m)
+    return edges_proj.crs, cKDTree(point_xy), point_values, edge_len_m, radius
+
+
+def _cell_centres(h3_cells: List[str], crs: object) -> np.ndarray:
+    """(N, 2) centres of the cells in ``crs``."""
+    import h3ronpy
+    import h3ronpy.vector as h3v
+    import pyproj
+
+    cell_ids = h3ronpy.cells_parse(h3_cells)
+    latlng = h3v.cells_to_coordinates(cell_ids)
+    lat = np.asarray(latlng["lat"])
+    lng = np.asarray(latlng["lng"])
+    to_proj = pyproj.Transformer.from_crs("EPSG:4326", crs, always_xy=True)
+    cell_x, cell_y = to_proj.transform(lng, lat)
+    return np.column_stack([cell_x, cell_y])
+
+
+def _aggregate_neighbours(
+    h3_cells: List[str],
+    neighbor_lists: np.ndarray,
+    point_values: Dict[str, np.ndarray],
+    columns: List[str],
+    per_column_agg: Dict[str, AggregationStrategy],
+    empty_schema: Mapping[str, type],
+) -> pl.DataFrame:
+    """Aggregate the samples found around each cell; cells without samples are absent."""
+    matched_idx = [i for i, neighbors in enumerate(neighbor_lists) if neighbors]
+    if not matched_idx:
+        return pl.DataFrame({k: [] for k in empty_schema}, schema=empty_schema)
+    # One row per (cell, nearby sample), grouped by cell number (much faster than by text id).
+    row_cell = np.repeat(
+        np.asarray(matched_idx, np.int64),
+        [len(neighbor_lists[i]) for i in matched_idx],
+    )
+    row_neighbor = np.concatenate([neighbor_lists[i] for i in matched_idx])
+    long_df = pl.DataFrame(
+        {"h3_cell": row_cell, **{c: point_values[c][row_neighbor] for c in columns}}
+    )
+
+    agg_exprs = [
+        expr for c in columns for expr in per_column_agg[c].upscale_aggs([c])
+    ]
+    matched_result = long_df.group_by("h3_cell").agg(agg_exprs)
+    names = pl.Series("h3_cell", h3_cells, dtype=pl.Utf8)
+    return matched_result.with_columns(
+        names.gather(matched_result["h3_cell"]).alias("h3_cell")
+    )
+
+
+def _add_nearest_fallback(
+    matched_result: pl.DataFrame,
+    h3_cells: List[str],
+    cell_xy: np.ndarray,
+    tree: "cKDTree",
+    point_values: Dict[str, np.ndarray],
+    columns: List[str],
+    max_dist: float,
+) -> pl.DataFrame:
+    """Give every unmatched cell the nearest sample's values if within ``max_dist``."""
+    matched_cells = set(matched_result["h3_cell"].to_list())
+    missing_mask = np.array([c not in matched_cells for c in h3_cells])
+    if not missing_mask.any():
+        return matched_result
+
+    missing_cells = [c for c, m in zip(h3_cells, missing_mask) if m]
+    missing_xy = cell_xy[missing_mask]
+
+    nn_dist, nn_idx = tree.query(missing_xy, k=1, workers=4)
+    nn_dist = np.atleast_1d(nn_dist)
+    nn_idx = np.atleast_1d(nn_idx)
+
+    within = nn_dist <= max_dist
+    if not within.any():
+        return matched_result
+
+    fallback_cells = [c for c, w in zip(missing_cells, within) if w]
+    fallback_idx = nn_idx[within]
+    fallback_df = pl.DataFrame(
+        {
+            "h3_cell": fallback_cells,
+            **{c: point_values[c][fallback_idx] for c in columns},
+        }
+    )
+
+    return pl.concat([matched_result, fallback_df], how="vertical")
+
+
 def edges_to_h3_by_distance(
     edges_gdf: gpd.GeoDataFrame,
     h3_cells: Sequence[str],
@@ -157,59 +265,23 @@ def edges_to_h3_by_distance(
     agg: Union[AggregationStrategy, Dict[str, AggregationStrategy], None] = None,
     fallback_radius_multiplier: Optional[float] = 5.0,
 ) -> pl.DataFrame:
-    """Aggregate line-geometry columns onto H3 cells by centroid distance, not geometric overlap.
+    """Aggregate line columns onto H3 cells by distance from the cell centre (no geometry overlay).
 
-    An alternative to :func:`edges_to_level` for H3 targets specifically:
-    instead of a GEOS polygon/line overlay (which can be expensive or even
-    memory-unstable for very large edge counts -- e.g. `shapely.union_all`
-    over 800K+ street edges failing outright with `GEOSException:
-    std::bad_alloc`), "touching" is defined purely by distance -- an H3
-    cell counts as touched by a line if any point on that line falls
-    within ``margin_m`` of the cell's centroid, checked via a
-    `scipy.spatial.cKDTree` radius query against densified line-sample
-    points (see :func:`_densify_lines`). No Shapely geometry object is
-    built anywhere in this path.
+    A cell takes the lines sampled within ``margin_m`` plus one cell diameter of its centre;
+    cells with none take the nearest sample within the fallback distance.
 
     Args:
-        edges_gdf: Source GeoDataFrame of line geometries carrying the
-            attribute columns to aggregate.
-        h3_cells: Candidate H3 cells to test (e.g. every cell with
-            population, to skip cells irrelevant to the caller).
-        columns: Column name or list of column names in ``edges_gdf`` to
-            aggregate onto touching cells.
-        resolution: H3 resolution of ``h3_cells`` -- used to size the
-            search radius (``margin_m`` beyond one cell's approximate
-            diameter, `2 * h3.average_hexagon_edge_length(resolution)`).
-        margin_m: Extra distance beyond one cell diameter still counted as
-            "touching".
-        agg: Aggregation strategy applied to every column, or a per-column
-            mapping. Defaults to :class:`~geohierarchy.aggregation.Max`
-            (matching this function's typical use: assigning each cell the
-            best/highest value among nearby edges).
-        fallback_radius_multiplier: Guarantees every cell in ``h3_cells``
-            gets a value. Any cell that matched no edge within ``radius``
-            (``margin_m + 2 * edge_len_m``) falls back to its single
-            nearest edge-sample point, as long as that point is within
-            ``fallback_radius_multiplier * edge_len_m`` (the H3 cell's
-            approximate edge length at ``resolution``) of the cell
-            centroid. Cells with no edge at all within that fallback
-            distance are still left absent from the result -- callers
-            that need an explicit "no coverage" sentinel (e.g. filling
-            with 0.0) should do so themselves on the missing rows. Set to
-            ``None`` to disable the fallback and keep the original
-            behavior (unmatched cells simply absent).
+        edges_gdf: Line geometries with the columns.
+        h3_cells: Candidate cells.
+        columns: Column or columns to aggregate.
+        resolution: H3 resolution of ``h3_cells``.
+        margin_m: Extra search distance beyond one cell diameter.
+        agg: Strategy or per-column mapping; default ``Max``.
+        fallback_radius_multiplier: Fallback distance in cell edge lengths; ``None`` disables it.
 
     Returns:
-        Polars DataFrame with ``h3_cell`` and ``columns``, one row per
-        cell within ``margin_m`` of at least one edge. Cells with no
-        nearby edge are simply absent.
+        DataFrame [h3_cell, *columns]; cells with no line in reach are absent.
     """
-    import h3
-    import h3ronpy
-    import h3ronpy.vector as h3v
-    import pyproj
-    from scipy.spatial import cKDTree
-
     if isinstance(columns, str):
         columns = [columns]
     h3_cells = list(h3_cells)
@@ -227,95 +299,25 @@ def edges_to_h3_by_distance(
         else {c: resolved_agg for c in columns}
     )
 
-    edges_proj = (
-        edges_gdf
-        if edges_gdf.crs is not None and edges_gdf.crs.is_projected
-        else edges_gdf.to_crs(edges_gdf.estimate_utm_crs())
+    crs, tree, point_values, edge_len_m, radius = _sample_tree(edges_gdf, columns, resolution, margin_m)
+    cell_xy = _cell_centres(h3_cells, crs)
+
+    neighbor_lists = tree.query_ball_point(cell_xy, r=radius, workers=4)
+    matched_result = _aggregate_neighbours(
+        h3_cells, neighbor_lists, point_values, columns, per_column_agg, empty_schema
     )
-    edge_len_m = h3.average_hexagon_edge_length(resolution, unit="m")
-    radius = margin_m + 2 * edge_len_m
-    step_m = max(edge_len_m / 2, 5.0)
 
-    point_xy, point_values = _densify_lines(edges_proj, columns, step_m)
-    tree = cKDTree(point_xy)
-
-    cell_ids = h3ronpy.cells_parse(h3_cells)
-    latlng = h3v.cells_to_coordinates(cell_ids)
-    lat = np.asarray(latlng["lat"])
-    lng = np.asarray(latlng["lng"])
-    to_proj = pyproj.Transformer.from_crs("EPSG:4326", edges_proj.crs, always_xy=True)
-    cell_x, cell_y = to_proj.transform(lng, lat)
-    cell_xy = np.column_stack([cell_x, cell_y])
-
-    neighbor_lists = tree.query_ball_point(cell_xy, r=radius)
-    matched_idx = [i for i, neighbors in enumerate(neighbor_lists) if neighbors]
-    if not matched_idx:
-        # 2026-08-31: previously returned here unconditionally, which meant a
-        # call whose candidate `h3_cells` happen to have ZERO direct matches
-        # (e.g. a batch of candidate cells that are only reachable via the
-        # nearest-street fallback, not within `radius` of any sample point)
-        # skipped the fallback path entirely -- silently dropping cells that
-        # `fallback_radius_multiplier` should have covered. Real bug this
-        # surfaced: `h3_population.population_and_access_to_h3`'s per-chunk
-        # candidate-cell batching (added to bound peak memory for
-        # megaregion-scale AOIs) produces exactly such all-fallback-no-match
-        # batches for cells near a batch boundary. Fall through to the same
-        # fallback logic below instead of returning early -- `matched_result`
-        # is simply the empty frame in that case.
-        matched_result = pl.DataFrame(
-            {k: [] for k in empty_schema}, schema=empty_schema
-        )
-    else:
-        # Long/exploded (cell, neighbor-point) table -- one row per (candidate cell, nearby
-        # sample point) pair -- so the configured `AggregationStrategy` can group-by/agg it
-        # exactly like any other polars aggregation, instead of hardcoding e.g. a max().
-        row_cell = np.repeat(
-            [h3_cells[i] for i in matched_idx],
-            [len(neighbor_lists[i]) for i in matched_idx],
-        )
-        row_neighbor = np.concatenate([neighbor_lists[i] for i in matched_idx])
-        long_df = pl.DataFrame(
-            {"h3_cell": row_cell, **{c: point_values[c][row_neighbor] for c in columns}}
-        )
-
-        agg_exprs = [
-            expr for c in columns for expr in per_column_agg[c].upscale_aggs([c])
-        ]
-        matched_result = long_df.group_by("h3_cell").agg(agg_exprs)
-
+    # No early return on an empty match: a batch of cells reachable only by the
+    # fallback must still get it.
     if not fallback_radius_multiplier:
         return matched_result
-
-    matched_cells = set(matched_result["h3_cell"].to_list())
-    missing_mask = np.array([c not in matched_cells for c in h3_cells])
-    if not missing_mask.any():
-        return matched_result
-
-    missing_cells = [c for c, m in zip(h3_cells, missing_mask) if m]
-    missing_xy = cell_xy[missing_mask]
-
-    fallback_max_dist = fallback_radius_multiplier * edge_len_m
-    nn_dist, nn_idx = tree.query(missing_xy, k=1)
-    nn_dist = np.atleast_1d(nn_dist)
-    nn_idx = np.atleast_1d(nn_idx)
-
-    within = nn_dist <= fallback_max_dist
-    if not within.any():
-        return matched_result
-
-    fallback_cells = [c for c, w in zip(missing_cells, within) if w]
-    fallback_idx = nn_idx[within]
-    fallback_df = pl.DataFrame(
-        {
-            "h3_cell": fallback_cells,
-            **{c: point_values[c][fallback_idx] for c in columns},
-        }
+    return _add_nearest_fallback(
+        matched_result, h3_cells, cell_xy, tree, point_values, columns,
+        fallback_radius_multiplier * edge_len_m,
     )
 
-    return pl.concat([matched_result, fallback_df], how="vertical")
 
-
-def h3_cells_near_lines(geoms_4326, resolution: int, max_dist_m: float, region=None):
+def h3_cells_near_lines(geoms_4326: Sequence, resolution: int, max_dist_m: float, region: Any = None) -> np.ndarray:
     """uint64 ids of every H3 cell at `resolution` whose centre is within `max_dist_m` of one of the lines `geoms_4326` (EPSG:4326 shapely
     geometries); with `region` (a 4326 polygon), only cells whose centre is inside it.
 

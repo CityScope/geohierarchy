@@ -3,7 +3,7 @@
     from geohierarchy.cell_resample import polygons_to_cells
     counts, report = polygons_to_cells(polygons, cells, count_cols, weights={"res": w_res, "non": w_non}, groups=col_group)
 
-Rules (documented in transitlos.grid_rules):
+Rules (documented in transitlos.access.grid_rules):
   * a cell belongs to the one polygon holding its centre (never to two);
   * each polygon's counts are split over its cells by built floor area: the cells' floor areas are rescaled so they add up to 1 inside the polygon
     (only the split uses them; the cells' real floor areas stay as they are). Columns of group "res" (residents, households, age groups, ...) use
@@ -12,6 +12,7 @@ Rules (documented in transitlos.grid_rules):
 Every column of one group uses the same weights, so the shares between them (e.g. under-18 / residents) are the polygon's in every cell.
 """
 from __future__ import annotations
+from typing import Callable, Sequence, Tuple, Union
 
 from typing import Dict, Iterable, Optional
 
@@ -20,14 +21,52 @@ import numpy as np
 import pandas as pd
 
 
+_LAST_CENTRES: dict = {}   # centres of the last cells asked for: a build joins dozens of layers on the same grid
+
+
 def _centres(cells: np.ndarray):
+    """Latitudes and longitudes of the cells' centres (read-only arrays; the last grid is kept)."""
+    import hashlib
+
     import h3ronpy.vector as hv
-    r = hv.cells_to_coordinates(np.asarray(cells, np.uint64))
-    return np.asarray(r.column("lat")), np.asarray(r.column("lng"))
+
+    ids = np.ascontiguousarray(np.asarray(cells, np.uint64))
+    key = (len(ids), hashlib.blake2b(ids, digest_size=16).digest())
+    found = _LAST_CENTRES.get(key)
+    if found is None:
+        r = hv.cells_to_coordinates(ids)
+        found = tuple(np.array(r.column(c)) for c in ("lat", "lng"))
+        for a in found:
+            a.flags.writeable = False
+        _LAST_CENTRES.clear()
+        _LAST_CENTRES[key] = found
+    return found
+
+
+def polygon_at_cells(polygons: gpd.GeoDataFrame, cells: np.ndarray) -> np.ndarray:
+    """Row number of the polygon holding each cell's centre (-1 outside every polygon). Do it once when several columns of one layer are wanted.
+
+    Args:
+        polygons: Polygons (any CRS).
+        cells: uint64 H3 ids.
+    """
+    out = np.full(len(cells), -1, np.int64)
+    if not len(cells) or polygons is None or polygons.empty:
+        return out
+    lat, lon = _centres(cells)
+    p = polygons[["geometry"]].to_crs(4326).reset_index(drop=True)
+    x0, y0, x1, y1 = p.total_bounds
+    near = np.flatnonzero((lon >= x0) & (lon <= x1) & (lat >= y0) & (lat <= y1))   # only the cells in the layer's box can be inside it
+    if not len(near):
+        return out
+    j = gpd.sjoin(gpd.GeoDataFrame({"ci": near}, geometry=gpd.points_from_xy(lon[near], lat[near]), crs=4326), p, how="inner", predicate="within")
+    j = j[~j["ci"].duplicated()]
+    out[j["ci"].to_numpy()] = j["index_right"].to_numpy()
+    return out
 
 
 def polygons_to_cells(polygons: gpd.GeoDataFrame, cells: np.ndarray, count_cols: Iterable[str], weights: Optional[Dict[str, np.ndarray]] = None,
-                      groups: Optional[Dict[str, str]] = None):
+                      groups: Optional[Dict[str, str]] = None) -> Tuple[pd.DataFrame, dict]:
     """Counts per cell ([len(cells), n_cols] DataFrame, rows in `cells` order) and a report {column: {"total", "placed", "unplaced"}}.
 
     `cells`: uint64 H3 ids (any resolution). `weights`: {"res": floor area per cell, "non": ...} aligned with `cells` (None: equal split).
@@ -53,7 +92,7 @@ def polygons_to_cells(polygons: gpd.GeoDataFrame, cells: np.ndarray, count_cols:
     n = np.bincount(bi, minlength=len(p))
     eq = 1.0 / n[bi]
 
-    def share(w):
+    def share(w: Optional[Union[np.ndarray, int]]) -> np.ndarray:
         if w is None:
             return np.full(len(ci), np.nan)
         wc = np.nan_to_num(np.asarray(w, float))[ci]
@@ -78,13 +117,14 @@ def polygons_to_cells(polygons: gpd.GeoDataFrame, cells: np.ndarray, count_cols:
     return pd.DataFrame(out, columns=cols), report
 
 
-def cell_resolution(polygons: gpd.GeoDataFrame, cells: np.ndarray, labels) -> np.ndarray:
+def cell_resolution(polygons: gpd.GeoDataFrame, cells: np.ndarray, labels: Sequence, at: Optional[np.ndarray] = None) -> np.ndarray:
     """Resolution label of every cell: the label of the native polygon its centre falls in (``-1`` for a cell outside every polygon).
 
     Args:
         polygons: The native polygons of a source (any CRS).
         cells: uint64 H3 ids.
         labels: Label of each polygon in row order (``geohierarchy.resolution.polygon_resolution``).
+        at: Result of :func:`polygon_at_cells` when it is already known.
 
     Returns:
         ``int8`` array in the order of ``cells``; save it as ``<source group>_resolution`` next to the resampled columns.
@@ -94,16 +134,14 @@ def cell_resolution(polygons: gpd.GeoDataFrame, cells: np.ndarray, labels) -> np
     out = np.full(len(cells), -1, np.int8)
     if not len(cells) or polygons is None or polygons.empty:
         return out
-    lat, lon = _centres(cells)
-    p = polygons[["geometry"]].to_crs(4326).reset_index(drop=True)
-    j = gpd.sjoin(gpd.GeoDataFrame({"ci": np.arange(len(cells))}, geometry=gpd.points_from_xy(lon, lat), crs=4326), p, how="inner", predicate="within")
-    j = j[~j["ci"].duplicated()]
-    out[j["ci"].to_numpy()] = rs.to_cells(labels, j["index_right"].to_numpy())
+    at = polygon_at_cells(polygons, cells) if at is None else at
+    inside = at >= 0
+    out[inside] = rs.to_cells(labels, at[inside])
     return out
 
 
-def rescale_to_totals(counts: pd.DataFrame, keep: np.ndarray, totals: Dict[str, float], groups: Dict[str, str], anchor: Dict[str, str], log=print,
-                      warn_share: float = 0.05, label: str = "", factors: Optional[dict] = None):
+def rescale_to_totals(counts: pd.DataFrame, keep: np.ndarray, totals: Dict[str, float], groups: Dict[str, str], anchor: Dict[str, str], log: Callable = print,
+                      warn_share: float = 0.05, label: str = "", factors: Optional[dict] = None) -> pd.DataFrame:
     """Drop the rows not in `keep` and put back what is missing (dropped rows + `totals` not placed at all) with ONE factor per group: the factor
     of the group's anchor column (anchor["res"] = e.g. "population", anchor["non"] = "jobs") is applied to every column of that group, so the
     shares inside a cell do not change. Logged per anchor, WARNING above `warn_share`. `factors` (a dict) receives, per group, the factor,
@@ -142,7 +180,7 @@ def rescale_to_totals(counts: pd.DataFrame, keep: np.ndarray, totals: Dict[str, 
     return out
 
 
-def polygon_values_at_cells(polygons: gpd.GeoDataFrame, cells: np.ndarray, cols: Iterable[str]) -> pd.DataFrame:
+def polygon_values_at_cells(polygons: gpd.GeoDataFrame, cells: np.ndarray, cols: Iterable[str], at: Optional[np.ndarray] = None) -> pd.DataFrame:
     """Rate-style columns (means, medians, shares): each cell takes the value of the one polygon holding its centre (NaN outside every
     polygon). Rows in `cells` order.
 
@@ -150,16 +188,15 @@ def polygon_values_at_cells(polygons: gpd.GeoDataFrame, cells: np.ndarray, cols:
         polygons: Polygons with rate columns.
         cells: uint64 H3 ids.
         cols: Columns to copy.
+        at: Result of :func:`polygon_at_cells` when it is already known.
     """
     cols = [c for c in cols if c in polygons.columns]
     out = np.full((len(cells), len(cols)), np.nan)
     if not len(cells) or polygons is None or polygons.empty or not cols:
         return pd.DataFrame(out, columns=cols)
-    lat, lon = _centres(cells)
-    p = polygons[cols + ["geometry"]].to_crs(4326).reset_index(drop=True)
-    j = gpd.sjoin(gpd.GeoDataFrame({"ci": np.arange(len(cells))}, geometry=gpd.points_from_xy(lon, lat), crs=4326), p[["geometry"]], how="inner", predicate="within")
-    j = j[~j["ci"].duplicated()]
-    out[j["ci"].to_numpy()] = p[cols].apply(pd.to_numeric, errors="coerce").to_numpy(float)[j["index_right"].to_numpy()]
+    at = polygon_at_cells(polygons, cells) if at is None else at
+    inside = at >= 0
+    out[inside] = polygons[cols].apply(pd.to_numeric, errors="coerce").to_numpy(float)[at[inside]]
     return pd.DataFrame(out, columns=cols)
 
 

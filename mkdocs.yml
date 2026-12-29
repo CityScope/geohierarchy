@@ -1,17 +1,89 @@
 site_name: geohierarchy
-site_description: Hierarchical geospatial levels with automatic resampling
 site_url: https://cityscope.github.io/geohierarchy/
+site_description: "Hierarchical geographic levels with automatic resampling."
 repo_url: https://github.com/CityScope/geohierarchy
-docs_dir: docs
+repo_name: CityScope/geohierarchy
+edit_uri: edit/main/docs/
 exclude_docs: |
   gen_api.py
+  requirements.txt
+  *.local.md
+
 theme:
   name: material
+  custom_dir: overrides
+  font:
+    text: Inter
+    code: JetBrains Mono
+  favicon: assets/favicon.svg
+  icon:
+    repo: fontawesome/brands/github
+    logo: material/layers-triple-outline
+  palette:
+    scheme: default
+    primary: white
+    accent: red
   features:
+    - navigation.tabs
     - navigation.sections
+    - navigation.indexes
     - navigation.top
-    - content.code.copy
+    - navigation.footer
+    - toc.follow
     - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+
+extra_css:
+  - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - footnotes
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+extra:
+  accent: "#5B4B8A"
+  api:
+    package: geohierarchy
+    src: src
+    topics:
+      Hierarchy: [core, aggregation, exceptions]
+      Resampling: [assignment, cell_resample, connections, layer_resample, raster_resample, resolution, source_choice, edges]
+      H3: [chunked_h3_grid, h3_convolution, h3_table, h3_vector, utils, sphere]
+      Places: [geocoding, outlines]
+      Cache, GPU and names: [cache, spatial_cache, gpu_spatial, naming]
+
 plugins:
   - search
   - gen-files:
@@ -20,32 +92,57 @@ plugins:
   - literate-nav:
       nav_file: SUMMARY.md
   - mkdocs-jupyter:
+      include: ["*.ipynb"]
       include_source: true
       ignore_h1_titles: true
   - mkdocstrings:
       handlers:
         python:
           paths: [src]
+          inventories:
+            - https://docs.python.org/3/objects.inv
           options:
             docstring_style: google
+            docstring_section_style: table
             docstring_options:
-              warn_missing_types: false   # parameters are described in words; a type annotation is not required
-            show_source: false
+              warn_missing_types: false
+              warn_unknown_params: false
             show_root_heading: false
-            members_order: source
-            filters: ["!^_"]
+            show_root_full_path: false
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            show_source: true
+            show_signature_annotations: true
+            separate_signature: true
+            signature_crossrefs: true
             merge_init_into_class: true
-            show_if_no_docstring: false
-markdown_extensions:
-  - admonition
-  - tables
-  - toc:
-      permalink: true
-  - pymdownx.superfences
-  - pymdownx.highlight
+            members_order: source
+            summary: true
+            filters: ["!^_"]
+            heading_level: 2
+
 nav:
   - Home: index.md
-  - "Guide": guide.md
+  - Getting started:
+      - Installation: getting-started/installation.md
+      - Quickstart: getting-started/quickstart.md
+  - User guide:
+      - Levels and columns: guide/levels.md
+      - Aggregation and layers: guide/aggregation.md
+      - Connections between levels: guide/connections.md
+      - Walkthrough: guide/walkthrough.md
+  - How it works:
+      - theory/index.md
+      - Nested areas and H3: theory/nested-areas-h3.md
+      - Areal interpolation: theory/areal-interpolation.md
+      - Extensive and intensive: theory/extensive-intensive.md
+      - Propagation: theory/propagation.md
+      - Resampling error: theory/resampling-error.md
+      - Raster to polygons: theory/raster.md
+      - Geocoding: theory/geocoding.md
   - Examples:
-      - examples/geohierarchy_walkthrough.ipynb
+      - "Cambridge: map": examples/cambridge_map.md
+      - "Cambridge: resampling between levels": examples/cambridge_resampling.ipynb
   - API reference: api/
+  - References: theory/references.md
+  - Contributing: https://github.com/CityScope/geohierarchy/blob/main/CONTRIBUTING.md

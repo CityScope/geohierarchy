@@ -27,31 +27,14 @@ def raster_to_h3_auto(
 ) -> pl.DataFrame:
     """Fast raster -> H3 resample, auto-picking the right direction for the resolution.
 
-    2026-09-04, explicit user spec: "if the issue is that h3 cells are too
-    small then better assign to each h3 cell the value of the raster at the
-    h3 cell centroid and use the other method if the h3 res is higher than
-    the raster size (use h3 cell diameter and pixel side)." Compares each
-    H3 cell's real diameter at `resolution` (`h3.average_hexagon_edge_length
-    * 2`) against the raster's own pixel side length (in real meters,
-    geodesic-approximated for a degree CRS):
+    Compares the H3 cell diameter at `resolution` with the pixel side in metres:
 
-    - H3 cell diameter >= pixel side (the common case for a coarse-ish H3
-      resolution over a fine raster, e.g. WorldPop 100m pixels onto H3 res
-      9 or coarser, ~252 km^2+ per cell): :func:`raster_to_h3_nearest`
-      (aggregate pixel centers per cell, mean density) -- every cell gets
-      many pixels, a real local average.
-    - H3 cell diameter < pixel side (H3 finer than the raster, e.g.
-      WorldPop's 100m pixels onto this study's native H3 res 11, ~29m
-      edge/58m diameter cells): :func:`raster_to_h3_by_centroid` (sample
-      the raster directly at each cell's centroid) -- aggregation would
-      leave most cells with zero assigned pixels in this regime (verified
-      live: WorldPop res-11 aggregation covered only ~22% of the cells the
-      exact area-weighted method covers), while centroid-sampling gives
-      every cell within the raster's extent a value.
+    - diameter >= pixel side: :func:`raster_to_h3_nearest` (mean of the pixel
+      centres in each cell).
+    - diameter < pixel side: :func:`raster_to_h3_by_centroid` (sample at each
+      cell centroid), since aggregating would leave most cells empty.
 
-    Both branches are mass-conserving via the same global rescale (see
-    each function's own docstring) -- `sum(output value)` matches the
-    raster's real total either way when `is_count=True`.
+    Both rescale globally, so with `is_count=True` the raster total is kept.
 
     Args:
         tif_path: Path to a single-band GeoTIFF.

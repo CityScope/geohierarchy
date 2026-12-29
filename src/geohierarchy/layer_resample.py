@@ -35,7 +35,7 @@ def assign(fine: cn.Layer, coarse: cn.Layer) -> np.ndarray:
     return cn._locate(coarse, x, y, crs)
 
 
-def aggregate(values, fine: cn.Layer, coarse: cn.Layer, how: str = "sum", weights: Optional[np.ndarray] = None) -> np.ndarray:
+def aggregate(values: np.ndarray, fine: cn.Layer, coarse: cn.Layer, how: str = "sum", weights: Optional[np.ndarray] = None) -> np.ndarray:
     """Fine values to the coarse layer.
 
     Args:
@@ -63,7 +63,7 @@ def aggregate(values, fine: cn.Layer, coarse: cn.Layer, how: str = "sum", weight
     return np.where(tot > 0, num / np.where(tot > 0, tot, 1), np.nan)
 
 
-def split(values, coarse: cn.Layer, fine: cn.Layer, weights: Optional[np.ndarray] = None) -> np.ndarray:
+def split(values: np.ndarray, coarse: cn.Layer, fine: cn.Layer, weights: Optional[np.ndarray] = None) -> np.ndarray:
     """Coarse counts shared among the fine units whose centres they hold, in proportion to ``weights``.
 
     The total of each coarse unit is kept: its fine units add up to it. A coarse unit that holds no fine centre is lost (see :func:`lost`).
@@ -90,7 +90,7 @@ def split(values, coarse: cn.Layer, fine: cn.Layer, weights: Optional[np.ndarray
     return out
 
 
-def lost(values, coarse: cn.Layer, fine: cn.Layer) -> float:
+def lost(values: np.ndarray, coarse: cn.Layer, fine: cn.Layer) -> float:
     """The share of the total that :func:`split` cannot place (coarse units that hold no fine centre).
 
     Args:

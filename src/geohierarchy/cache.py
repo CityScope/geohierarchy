@@ -1,4 +1,4 @@
-"""One cache folder for every package of the family (geohierarchy, pycensus, pygtfshandler, urbanaccessanalyzer, transitlos).
+"""One cache folder for every package of the family (geohierarchy, pycensus, pygtfshandler, urbanaccessanalyzer, transitlos, pygeofeatures).
 
 Nothing is written to a default place inside a project. Where a package looks, in order (the first that applies):
 
@@ -6,7 +6,7 @@ Nothing is written to a default place inside a project. Where a package looks, i
 2. the folder set in the program for that package alone (``set_cache_root(path, package="pycensus")``; each package exposes it as its own ``set_cache_dir``),
 3. the folder set in the program for all the packages (``set_cache_root(path)``; a study does this once at start from its own configuration),
 4. the package's own environment variable: ``GEOHIERARCHY_CACHE_DIR``, ``PYCENSUS_CACHE_DIR`` (also holds ``worldpop/``), ``PYGTFSHANDLER_CACHE_DIR``,
-   ``TRANSITLOS_CACHE_DIR`` (also holds ``osm/``), ``URBANACCESSANALYZER_CACHE_DIR``,
+   ``TRANSITLOS_CACHE_DIR`` (also holds ``osm/``), ``URBANACCESSANALYZER_CACHE_DIR``, ``PYGEOFEATURES_CACHE_DIR``,
 5. the environment variable ``PTLOS_CACHE_DIR`` (all the packages),
 6. a temporary folder: ``<tempdir>/ptlos-cache``.
 
@@ -31,6 +31,7 @@ PACKAGE_ENV_VARS = {
     "pygtfshandler": "PYGTFSHANDLER_CACHE_DIR",
     "transitlos": "TRANSITLOS_CACHE_DIR",
     "urbanaccessanalyzer": "URBANACCESSANALYZER_CACHE_DIR",
+    "pygeofeatures": "PYGEOFEATURES_CACHE_DIR",
 }
 
 _root: Optional[Path] = None
@@ -43,7 +44,7 @@ def set_cache_root(path: Union[str, Path], package: Optional[str] = None) -> Pat
 
     Args:
         path: The folder (created when it is first written to).
-        package: ``"geohierarchy"``, ``"pycensus"``, ``"pygtfshandler"``, ``"transitlos"`` or ``"urbanaccessanalyzer"``; ``None`` for the root shared by all.
+        package: ``"geohierarchy"``, ``"pycensus"``, ``"pygtfshandler"``, ``"transitlos"``, ``"urbanaccessanalyzer"`` or ``"pygeofeatures"``; ``None`` for the root shared by all.
 
     Returns:
         The resolved folder.

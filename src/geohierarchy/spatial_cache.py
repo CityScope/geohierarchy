@@ -21,6 +21,7 @@ be adopted deliberately, one call site at a time, once verified.
 """
 
 from __future__ import annotations
+from typing import Any
 
 import hashlib
 import json
@@ -32,6 +33,7 @@ import geopandas as gpd
 import polars as pl
 
 from .utils import get_id_mapping
+import rasterio
 
 
 # ================================================================
@@ -45,7 +47,7 @@ def _hash_key(*parts: object) -> str:
     return hashlib.sha256(payload).hexdigest()[:16]
 
 
-def raster_grid_key(transform, shape: Sequence[int], resolution: int) -> str:
+def raster_grid_key(transform: rasterio.Affine, shape: Sequence[int], resolution: int) -> str:
     """Content-based cache key for a raster grid + target H3 resolution.
 
     Args:
@@ -181,11 +183,11 @@ def _h3_cell_centroids(h3_cells: Sequence[str]) -> tuple[np.ndarray, np.ndarray]
 
 def build_raster_h3_mapping(
     h3_cells: Sequence[str],
-    transform,
+    transform: rasterio.Affine,
     shape: Sequence[int],
     resolution: int,
     cache_dir: Union[str, Path],
-    raster_crs=None,
+    raster_crs: Any = None,
     name: str = "h3_to_raster_pixel",
     force: bool = False,
 ) -> pl.DataFrame:
@@ -432,38 +434,22 @@ def build_street_to_h3_mapping(
     name: str = "street_to_h3",
     force: bool = False,
 ) -> pl.DataFrame:
-    """Cache which H3 cell(s) each street edge is near, via the existing distance-based join.
-
-    Wraps :func:`~geohierarchy.edges.edges_to_h3_by_distance`'s matching
-    logic (line-densify + KD-tree radius query against H3 centroids) --
-    the correct, already-used street<->H3 correspondence -- but caches the
-    resulting ``(edge_id, h3_cell)`` pairs themselves rather than any
-    aggregated value, so re-running with a different attribute column or
-    aggregation strategy skips the KD-tree query entirely as long as the
-    edges and H3 grid haven't changed.
+    """Cached (edge, H3 cell) pairs under the distance rule of ``edges_to_h3_by_distance`` (no fallback).
 
     Args:
-        edges_gdf: Street network edges. Must contain ``edge_id``.
-        h3_cells: Candidate H3 cells (e.g. every cell with population).
+        edges_gdf: Street edges containing ``edge_id``.
+        h3_cells: Candidate cells.
         resolution: H3 resolution of ``h3_cells``.
-        edge_id: Id column in ``edges_gdf`` uniquely identifying each edge.
-        cache_dir: Directory the mapping is cached under.
-        margin_m: Extra distance beyond one cell diameter still counted as
-            "touching" -- see :func:`~geohierarchy.edges.edges_to_h3_by_distance`.
+        edge_id: Unique edge id column.
+        cache_dir: Cache directory.
+        margin_m: Extra search distance beyond one cell diameter.
         name: Cache artifact name.
-        force: Recompute even if a cache entry already exists.
+        force: Recompute even if cached.
 
     Returns:
-        Polars DataFrame with ``edge_id`` and ``h3_cell`` -- one row per
-        (edge, nearby cell) pair.
+        DataFrame [edge_id, h3_cell].
     """
-    import h3
-    import h3ronpy
-    import h3ronpy.vector as h3v
-    import pyproj
-    from scipy.spatial import cKDTree
-
-    from .edges import _densify_lines
+    from .edges import _cell_centres, _sample_tree
 
     h3_cells = list(h3_cells)
     key = _hash_key(
@@ -485,38 +471,14 @@ def build_street_to_h3_mapping(
         save_mapping(empty, cache_dir, name, key)
         return empty
 
-    # Same distance-based correspondence rule as
-    # `edges.edges_to_h3_by_distance` (densified line samples + a KD-tree
-    # radius query against H3 centroids, no Shapely geometry anywhere), but
-    # kept as raw (edge, cell) pairs rather than aggregated away -- the
-    # thing being cached here is the *correspondence*, not any value.
     tagged = edges_gdf[[edge_id, edges_gdf.geometry.name]].copy()
     tagged = tagged.rename(columns={edges_gdf.geometry.name: "geometry"}).set_geometry(
         "geometry"
     )
     tagged["_edge_row"] = np.arange(len(tagged))
 
-    edges_proj = (
-        tagged
-        if tagged.crs is not None and tagged.crs.is_projected
-        else tagged.to_crs(tagged.estimate_utm_crs())
-    )
-    edge_len_m = h3.average_hexagon_edge_length(resolution, unit="m")
-    radius = margin_m + 2 * edge_len_m
-    step_m = max(edge_len_m / 2, 5.0)
-
-    point_xy, point_values = _densify_lines(edges_proj, ["_edge_row"], step_m)
-    tree = cKDTree(point_xy)
-
-    cell_ids = h3ronpy.cells_parse(h3_cells)
-    latlng = h3v.cells_to_coordinates(cell_ids)
-    lat = np.asarray(latlng["lat"])
-    lng = np.asarray(latlng["lng"])
-    to_proj = pyproj.Transformer.from_crs("EPSG:4326", edges_proj.crs, always_xy=True)
-    cell_x, cell_y = to_proj.transform(lng, lat)
-    cell_xy = np.column_stack([cell_x, cell_y])
-
-    neighbor_lists = tree.query_ball_point(cell_xy, r=radius)
+    crs, tree, point_values, _, radius = _sample_tree(tagged, ["_edge_row"], resolution, margin_m)
+    neighbor_lists = tree.query_ball_point(_cell_centres(h3_cells, crs), r=radius)
     matched_idx = [i for i, neighbors in enumerate(neighbor_lists) if neighbors]
     if not matched_idx:
         save_mapping(empty, cache_dir, name, key)
