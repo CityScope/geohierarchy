@@ -3,6 +3,8 @@ title: geohierarchy
 headline: "One dataset, every geographic level"
 lead: "Counties, tracts, blocks, H3 cells and streets in one graph. Columns are filled at every level."
 start: getting-started/installation/
+examples: examples/cambridge_map/
+art: "Cambridge covered by H3 hexagons of three sizes"
 steps:
   - title: Add levels
     text: "Polygons, lines, points or H3 cells, linked as parents and children."
