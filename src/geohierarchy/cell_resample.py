@@ -7,7 +7,7 @@ Rules (documented in transitlos.access.grid_rules):
   * a cell belongs to the one polygon holding its centre (never to two);
   * each polygon's counts are split over its cells by built floor area: the cells' floor areas are rescaled so they add up to 1 inside the polygon
     (only the split uses them; the cells' real floor areas stay as they are). Columns of group "res" (residents, households, age groups, ...) use
-    residential floor area, group "non" (jobs) non-residential floor area; each falls back to the total floor area, then to an equal split;
+    residential floor area, group "non" (workplaces) non-residential floor area; each falls back to the total floor area, then to an equal split;
   * a polygon holding no cell centre contributes nothing here: its counts are reported (report["unplaced"]) for the caller's area-wide rescaling.
 Every column of one group uses the same weights, so the shares between them (e.g. under-18 / residents) are the polygon's in every cell.
 """
@@ -143,7 +143,7 @@ def cell_resolution(polygons: gpd.GeoDataFrame, cells: np.ndarray, labels: Seque
 def rescale_to_totals(counts: pd.DataFrame, keep: np.ndarray, totals: Dict[str, float], groups: Dict[str, str], anchor: Dict[str, str], log: Callable = print,
                       warn_share: float = 0.05, label: str = "", factors: Optional[dict] = None) -> pd.DataFrame:
     """Drop the rows not in `keep` and put back what is missing (dropped rows + `totals` not placed at all) with ONE factor per group: the factor
-    of the group's anchor column (anchor["res"] = e.g. "population", anchor["non"] = "jobs") is applied to every column of that group, so the
+    of the group's anchor column (anchor["res"] = e.g. "population", anchor["non"] = "workplaces") is applied to every column of that group, so the
     shares inside a cell do not change. Logged per anchor, WARNING above `warn_share`. `factors` (a dict) receives, per group, the factor,
     the anchor's total and kept sum, and the columns it was applied to (original value = rescaled value / factor).
 
@@ -203,7 +203,7 @@ def polygon_values_at_cells(polygons: gpd.GeoDataFrame, cells: np.ndarray, cols:
 def cells_to_polygons_mean(polygons: gpd.GeoDataFrame, cells: np.ndarray, values: np.ndarray, weights: Optional[Iterable[np.ndarray]] = None) -> np.ndarray:
     """Per polygon (in `polygons` order): the weighted mean of `values` over the cells whose centre lies inside it.
 
-    `weights`: a sequence of weight arrays tried in turn (e.g. residents, then jobs): a polygon whose cells have no weight under the first
+    `weights`: a sequence of weight arrays tried in turn (e.g. residents, then workplaces): a polygon whose cells have no weight under the first
     uses the next; with none left, the plain mean. A polygon holding no cell centre (smaller than a cell) takes the value of the cell under its
     representative point when that cell is in `cells`; NaN otherwise. Used for the census geometries' level of service: the
     population-weighted mean of the finest cells (the map's rule).

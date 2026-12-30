@@ -642,3 +642,36 @@ def h3_cells_from_ids(cell_ids: Iterable[str]) -> gpd.GeoDataFrame:
     geoms = [shapely.wkb.loads(w.as_py()) for w in wkb_arr]
 
     return gpd.GeoDataFrame({"h3": ids}, geometry=geoms, crs="EPSG:4326")
+
+
+def sjoin_nearest_chunked(
+    left: gpd.GeoDataFrame,
+    right: gpd.GeoDataFrame,
+    id_col: str,
+    chunk_size: int = 2_000,
+    pad_m: float = 5_000.0,
+) -> gpd.GeoDataFrame:
+    """`gpd.sjoin_nearest(left, right)` in chunks of `left`, each searching only `right` points near its bounding box.
+
+    Both inputs must share a projected CRS; `pad_m` is in its units (m).
+    """
+    if len(left) <= chunk_size:
+        return gpd.sjoin_nearest(left, right, how="left")
+
+    right_xy = np.column_stack([right.geometry.x.to_numpy(), right.geometry.y.to_numpy()])
+    parts = []
+    for start in range(0, len(left), chunk_size):
+        chunk = left.iloc[start : start + chunk_size]
+        minx, miny, maxx, maxy = chunk.total_bounds
+        mask = (
+            (right_xy[:, 0] >= minx - pad_m)
+            & (right_xy[:, 0] <= maxx + pad_m)
+            & (right_xy[:, 1] >= miny - pad_m)
+            & (right_xy[:, 1] <= maxy + pad_m)
+        )
+        local_right = right.loc[mask]
+        if local_right.empty:
+            # Nothing within the pad: search all.
+            local_right = right
+        parts.append(gpd.sjoin_nearest(chunk, local_right, how="left"))
+    return pd.concat(parts, ignore_index=False)

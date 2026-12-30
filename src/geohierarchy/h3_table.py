@@ -99,3 +99,63 @@ def _cell_polygons(cells: pl.Series):
         decoded.append(_decode(cells[i : i + _CELL_POLYGON_CHUNK_SIZE]))
     result = np.concatenate(decoded)
     return result
+
+
+def clamp_density_to_children_bounds(
+    fine: pl.DataFrame, coarse: pl.DataFrame, count_cols: list[str]
+) -> pl.DataFrame:
+    """Clamp each coarse cell's counts so its density stays within its children's range.
+
+    Args:
+        fine: Child grid with `h3_cell` and `count_cols`.
+        coarse: Summed parent grid with the same columns.
+        count_cols: Additive columns.
+
+    Returns:
+        `coarse`, clamped in place.
+    """
+    import h3ronpy
+
+    if coarse.is_empty() or not count_cols:
+        return coarse
+
+    fine_cells = fine["h3_cell"].to_list()
+    coarse_resolution = h3.get_resolution(coarse["h3_cell"][0])
+    fine_parent = pl.Series("_parent", [h3.cell_to_parent(c, coarse_resolution) for c in fine_cells])
+    fine_area = np.asarray(h3ronpy.cells_area_m2(h3ronpy.cells_parse(fine_cells)))
+    # grids hold occupied cells only: a parent's area is the sum of its present children's
+    effective_area = (
+        pl.DataFrame({"_parent": fine_parent, "_area": fine_area})
+        .group_by("_parent")
+        .agg(pl.col("_area").sum().alias("_effective_area"))
+    )
+    coarse_area_map = dict(zip(effective_area["_parent"].to_list(), effective_area["_effective_area"].to_list()))
+    full_area = np.asarray(h3ronpy.cells_area_m2(h3ronpy.cells_parse(coarse["h3_cell"].to_list())))
+    full_area_map = dict(zip(coarse["h3_cell"].to_list(), full_area))
+
+    for col in count_cols:
+        if col not in fine.columns or col not in coarse.columns:
+            continue
+        fine_density = fine[col].cast(pl.Float64).to_numpy() / fine_area
+        # only children with a value count, so the clamp never changes an exact sum
+        bounds = (
+            pl.DataFrame({"_parent": fine_parent, "_density": fine_density, "_area": fine_area})
+            .filter(pl.col("_density").is_finite())
+            .group_by("_parent")
+            .agg(pl.col("_density").min().alias("_dmin"), pl.col("_density").max().alias("_dmax"), pl.col("_area").sum().alias("_varea"))
+        )
+        joined = coarse.select(["h3_cell", col]).join(bounds, left_on="h3_cell", right_on="_parent", how="left")
+        cells = joined["h3_cell"].to_list()
+        varea = joined["_varea"].cast(pl.Float64).to_numpy()
+        c_area = np.array([coarse_area_map.get(c, full_area_map[c]) for c in cells], dtype=float)
+        c_area = np.where(np.isfinite(varea) & (varea > 0), varea, c_area)
+        cur_density = joined[col].cast(pl.Float64).to_numpy() / c_area
+        dmin = joined["_dmin"].cast(pl.Float64).to_numpy()
+        dmax = joined["_dmax"].cast(pl.Float64).to_numpy()
+        has_bounds = np.isfinite(dmin) & np.isfinite(dmax)
+        clamped_density = np.where(
+            has_bounds, np.clip(cur_density, dmin, dmax), cur_density
+        )
+        clamped_value = clamped_density * c_area
+        coarse = coarse.with_columns(pl.Series(col, clamped_value))
+    return coarse

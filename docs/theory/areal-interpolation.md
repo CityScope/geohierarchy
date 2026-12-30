@@ -20,7 +20,7 @@ Source totals are kept (pycnophylactic property, [Tobler 1979](references.md#tob
 | polygons to H3 by floor area | `cell_resample.polygons_to_cells` |
 | by unit centres | `layer_resample.split` |
 
-With `capacity_split`, child $i$ gets $y_s|i\cap s|/|s|$; area without a child stays unassigned. `polygons_to_cells` uses residential floor area for residents, non-residential for jobs, else total, else equal parts.
+With `capacity_split`, child $i$ gets $y_s|i\cap s|/|s|$; area without a child stays unassigned. `polygons_to_cells` uses residential floor area for residents, non-residential for workplaces, else total, else equal parts.
 
 !!! note
     Without weight and capacity split, `Sum` ignores child size. Set `weight_column`.

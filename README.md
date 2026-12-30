@@ -39,7 +39,7 @@ or, with [uv](https://docs.astral.sh/uv/):
 uv sync
 ```
 
-Requires Python >= 3.10.
+Requires Python >= 3.11.5.
 
 ## Quickstart
 

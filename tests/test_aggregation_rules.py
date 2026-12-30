@@ -124,7 +124,7 @@ def test_relative_column_total_is_not_forced_to_match(two_source_gdf, between_fi
 def test_count_column_total_is_forced_to_match_even_when_blend_alone_would_drift():
     """An absolute count column (SmoothMean with density=True) always matches its source total."""
     coarse = gpd.GeoDataFrame(
-        {"id": ["L", "R"], "jobs": [300.0, 150.0]},
+        {"id": ["L", "R"], "workplaces": [300.0, 150.0]},
         geometry=[box(0, 0, 10, 10), box(10, 0, 20, 10)],
         crs="EPSG:4326",
     )
@@ -138,7 +138,7 @@ def test_count_column_total_is_forced_to_match_even_when_blend_alone_would_drift
     gh.add_level("coarse", coarse, id_col="id", agg=SmoothMean(k=2, density=True))
     gh.add_level("fine", fine, id_col="fid", parent="coarse")
 
-    assert gh.levels["fine"]["jobs"].sum() == pytest.approx(450.0, rel=0.01)
+    assert gh.levels["fine"]["workplaces"].sum() == pytest.approx(450.0, rel=0.01)
 
 
 def test_backfill_gives_nulls_only_the_residual_over_the_uncovered_area():
