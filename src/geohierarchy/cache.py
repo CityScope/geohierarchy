@@ -1,20 +1,16 @@
-"""One cache folder for every package of the family (geohierarchy, pycensus, pygtfshandler, urbanaccessanalyzer, transitlos, pygeofeatures).
+"""Cache folders for downloads and results that are slow to make, of geohierarchy and of any program or package that uses it.
 
-Nothing is written to a default place inside a project. Where a package looks, in order (the first that applies):
+Where a cache folder is, the first that applies:
 
-1. an explicit ``cache_dir`` / ``folder`` argument of the function,
-2. the folder set in the program for that package alone (``set_cache_root(path, package="pycensus")``; each package exposes it as its own ``set_cache_dir``),
-3. the folder set in the program for all the packages (``set_cache_root(path)``; a study does this once at start from its own configuration),
-4. the package's own environment variable: ``GEOHIERARCHY_CACHE_DIR``, ``PYCENSUS_CACHE_DIR`` (also holds ``worldpop/``), ``PYGTFSHANDLER_CACHE_DIR``,
-   ``TRANSITLOS_CACHE_DIR`` (also holds ``osm/``), ``URBANACCESSANALYZER_CACHE_DIR``, ``PYGEOFEATURES_CACHE_DIR``,
-5. the environment variable ``PTLOS_CACHE_DIR`` (all the packages),
-6. a temporary folder: ``<tempdir>/ptlos-cache``.
+1. an explicit ``cache_dir`` argument, used as given,
+2. the folder set for one package: ``set_cache_root(path, package="mypackage")``,
+3. the folder set for all: ``set_cache_root(path)``,
+4. the environment variable of the package: ``<PACKAGE>_CACHE_DIR`` (``GEOHIERARCHY_CACHE_DIR``, ``MYPACKAGE_CACHE_DIR``),
+5. the environment variable ``GEOHIERARCHY_CACHE_ROOT``, for all,
+6. a temporary folder: ``<tempdir>/geohierarchy-cache``.
 
-Settings made in the program are also exported to the matching environment variable, so the processes a program starts use the same folders. A package's own
-folder (2, 4) is that package's whole folder; the shared root (3, 5, 6) holds a sub-folder per package.
-
-Every package keeps its files in sub-folders (namespaces) of the root, so a shared root holds ``pycensus/``, ``worldpop/``, ``gba/``, ``osm/``, ``gtfs/`` ...
-side by side and a file downloaded by one package is found by the others. An explicit ``cache_dir`` argument of a function always wins and is used as given.
+The shared root (3, 5, 6) holds one sub-folder per package; a folder of one package (2, 4) is used whole. Folders set in the program are exported to the
+environment variable, so the processes it starts use them too. Nothing is written to the working directory.
 """
 from __future__ import annotations
 
@@ -23,20 +19,11 @@ import tempfile
 from pathlib import Path
 from typing import Optional, Union
 
-CACHE_ENV_VAR = "PTLOS_CACHE_DIR"
-
-PACKAGE_ENV_VARS = {
-    "geohierarchy": "GEOHIERARCHY_CACHE_DIR",
-    "pycensus": "PYCENSUS_CACHE_DIR",
-    "pygtfshandler": "PYGTFSHANDLER_CACHE_DIR",
-    "transitlos": "TRANSITLOS_CACHE_DIR",
-    "urbanaccessanalyzer": "URBANACCESSANALYZER_CACHE_DIR",
-    "pygeofeatures": "PYGEOFEATURES_CACHE_DIR",
-}
+CACHE_ENV_VAR = "GEOHIERARCHY_CACHE_ROOT"
 
 _root: Optional[Path] = None
 _package_roots: dict = {}   # environment variable name -> folder set in the program for that package
-_used: set = set()   # namespaces asked for in this process (a study reads them to record which datasets it needs)
+_used: set = set()   # namespaces asked for in this process (tells which datasets a program needs)
 
 
 def set_cache_root(path: Union[str, Path], package: Optional[str] = None) -> Path:
@@ -44,7 +31,7 @@ def set_cache_root(path: Union[str, Path], package: Optional[str] = None) -> Pat
 
     Args:
         path: The folder (created when it is first written to).
-        package: ``"geohierarchy"``, ``"pycensus"``, ``"pygtfshandler"``, ``"transitlos"``, ``"urbanaccessanalyzer"`` or ``"pygeofeatures"``; ``None`` for the root shared by all.
+        package: Name of one package, in lower case; ``None`` for the root shared by all.
 
     Returns:
         The resolved folder.
@@ -55,25 +42,25 @@ def set_cache_root(path: Union[str, Path], package: Optional[str] = None) -> Pat
         _root = path
         os.environ[CACHE_ENV_VAR] = str(path)
     else:
-        var = PACKAGE_ENV_VARS[package]
+        var = f"{package.upper()}_CACHE_DIR"
         _package_roots[var] = path
         os.environ[var] = str(path)
     return path
 
 
 def cache_root() -> Path:
-    """The shared cache root: :func:`set_cache_root`, else ``$PTLOS_CACHE_DIR``, else ``<tempdir>/ptlos-cache`` (the folder is not created)."""
+    """The shared cache root: :func:`set_cache_root`, else ``$GEOHIERARCHY_CACHE_ROOT``, else ``<tempdir>/geohierarchy-cache`` (the folder is not created)."""
     if _root is not None:
         return _root
     env = os.environ.get(CACHE_ENV_VAR)
-    return Path(env).expanduser() if env else Path(tempfile.gettempdir()) / "ptlos-cache"
+    return Path(env).expanduser() if env else Path(tempfile.gettempdir()) / "geohierarchy-cache"
 
 
 def get_cache_dir(namespace: str = "", cache_dir: Optional[Union[str, Path]] = None, create: bool = True) -> Path:
     """A cache folder: ``cache_dir`` as given, else ``<cache root>/<namespace>``.
 
     Args:
-        namespace: Sub-folder of the root (may contain ``/``), e.g. ``"worldpop"`` or ``"pycensus/spain"``. Ignored when ``cache_dir`` is given.
+        namespace: Sub-folder of the root (may contain ``/``), e.g. ``"rasters"`` or ``"mypackage/spain"``. Ignored when ``cache_dir`` is given.
         cache_dir: Explicit folder (highest priority).
         create: Create the folder (and its parents) if missing.
 
@@ -92,8 +79,8 @@ def package_cache_dir(prefix: str, env_var: str, namespace: str = "", cache_dir:
     """A package's cache folder, by the order in the module description.
 
     Args:
-        prefix: The package's folder in the shared root (``"pycensus"``; ``""`` for shared data such as ``"worldpop"``, passed as the namespace).
-        env_var: The package's own variable, e.g. ``"PYCENSUS_CACHE_DIR"``.
+        prefix: The package's folder in the shared root (``"mypackage"``; ``""`` for data shared by packages, named by ``namespace``).
+        env_var: The package's own variable, e.g. ``"MYPACKAGE_CACHE_DIR"``.
         namespace: Sub-folder (may contain ``/``).
         cache_dir: Explicit folder (highest priority).
         create: Create the folder (and parents) if missing.

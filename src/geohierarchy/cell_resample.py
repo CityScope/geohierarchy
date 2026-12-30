@@ -1,9 +1,9 @@
-"""Census polygons -> H3 cells, weighted by built floor area (the normal maps' population assignment).
+"""Census polygons -> H3 cells, weighted by built floor area.
 
     from geohierarchy.cell_resample import polygons_to_cells
     counts, report = polygons_to_cells(polygons, cells, count_cols, weights={"res": w_res, "non": w_non}, groups=col_group)
 
-Rules (documented in transitlos.access.grid_rules):
+Rules:
   * a cell belongs to the one polygon holding its centre (never to two);
   * each polygon's counts are split over its cells by built floor area: the cells' floor areas are rescaled so they add up to 1 inside the polygon
     (only the split uses them; the cells' real floor areas stay as they are). Columns of group "res" (residents, households, age groups, ...) use

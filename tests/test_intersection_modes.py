@@ -1,12 +1,9 @@
 """Tests for `intersection_mode` ("centroid" | "touches" | "exact") support.
 
-Added alongside pyCensus's global schema/levels redesign, which replaces the
-old `resample_intersections: bool` level flag with a three-way
-`intersection_mode`. These tests cover `get_id_mapping` directly (each
+These tests cover `get_id_mapping` directly (each
 mode's pairing/weighting semantics) and one end-to-end `GeoHierarchy` upscale
 to check the `constant_total` invariant (population conservation) holds
-under `intersection_mode="touches"`, mirroring the assert style used in
-`CS_transitLOS/code/h3_population.py`.
+under `intersection_mode="touches"`.
 """
 
 import geopandas as gpd

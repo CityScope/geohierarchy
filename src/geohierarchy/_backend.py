@@ -3,7 +3,7 @@
     array_module(n)   CuPy when a CUDA device works and `n` >= GPU_MIN_ROWS, else NumPy
     to_numpy(a)       a NumPy array whatever `a` is
 
-Same switch as `transitlos.scoring.backend`: environment variable TRANSITLOS_DEVICE = cpu | cuda | auto (default auto). CuPy is imported lazily; a missing package, driver or
+Environment variable GEOHIERARCHY_DEVICE = cpu | cuda | auto (default auto). CuPy is imported lazily; a missing package, driver or
 device falls back to the CPU, never to an error.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ _state: dict = {}
 def _cuda_ok() -> bool:
     if "ok" not in _state:
         ok = False
-        if os.environ.get("TRANSITLOS_DEVICE", os.environ.get("FLEX_BACKEND", "auto")).lower() in ("auto", "cuda", "gpu", "cupy"):
+        if os.environ.get("GEOHIERARCHY_DEVICE", "auto").lower() in ("auto", "cuda", "gpu", "cupy"):
             try:
                 import cupy as cp
 

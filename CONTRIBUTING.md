@@ -4,14 +4,11 @@
 
 | In | Out |
 |---|---|
-| areas and levels, H3, rasters, resampling, geocoding, cache root, text normalization | census data, maps, OpenStreetMap features (pygeofeatures), GTFS, street routing, transit, anything for one country |
+| areas and levels, H3, rasters, resampling, geocoding, cache root, text normalization | census data, maps, OpenStreetMap features, timetables, routing, anything for one country |
 
-```
-geohierarchy < pygeofeatures | fancymaps < pyCensus | pyGTFSHandler < UrbanAccessAnalyzer < transitLOS < TransitLOSStudies
-```
+* An independent package: it depends on no package of ours, and its code and docs name none.
 
-* Never import upward or sideways.
-* Shared code goes in the lowest layer that needs it; search the lower layers before writing it.
+* Search the dependencies before writing a function: shared code goes in the lowest package that needs it.
 * Check `pyproject.toml` before adding a dependency.
 
 ## 2. Structure

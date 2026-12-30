@@ -203,10 +203,7 @@ def build_raster_h3_mapping(
     This is only a sound approximation when pixel size and H3 cell size at
     ``resolution`` are comparable and the study area is small enough that
     pixel curvature/distortion don't make a fixed affine rule meaningfully
-    wrong (true at every resolution this codebase currently uses -- see
-    :func:`UrbanAccessAnalyzer.h3_ops.from_raster_centroid`, which performs
-    the equivalent per-pixel-centroid assignment in the other direction and
-    resolution-matches to keep the same error bounded). Callers with pixels
+    wrong. Callers with pixels
     much coarser or finer than the target H3 resolution should pick
     ``resolution`` accordingly (see :func:`apply_raster_h3_mapping`'s
     population-conservation note) rather than relying on this rule alone.
@@ -298,11 +295,9 @@ def apply_raster_h3_mapping(
 ) -> pl.DataFrame:
     """Apply a cached raster<->H3 mapping to a pixel array, gathering values by fast indexing.
 
-    Preserves the same population-conservation guarantee as
-    :func:`UrbanAccessAnalyzer.h3_ops.from_raster_centroid`: every pixel's
+    Totals are kept: every pixel's
     value is assigned whole to exactly one H3 cell at ``resolution`` (a
-    centroid-based, not area-weighted, assignment -- same trade-off the
-    existing direct computation makes), so ``sum(value)`` over the returned
+    centroid-based, not area-weighted, assignment), so ``sum(value)`` over the returned
     table equals ``sum(array)`` restricted to pixels whose centroid maps to
     an in-mapping H3 cell. Many-to-one (several H3 cells -> one pixel, when
     the pixel is coarser than the H3 grid) is handled naturally since every
@@ -326,9 +321,7 @@ def apply_raster_h3_mapping(
         target_resolution: If given and different from ``resolution``,
             aggregates ``mapping``'s per-cell values up to this coarser
             resolution via exact H3 parent/child rollup (sum, see
-            :func:`_resample_h3_sum`), mirroring
-            ``UrbanAccessAnalyzer.h3_ops.from_raster_centroid``'s own
-            ``resample(method="sum")`` step.
+            :func:`_resample_h3_sum`).
         value_col: Name to give the gathered value column.
 
     Returns:
@@ -352,8 +345,7 @@ def _resample_h3_sum(
 ) -> pl.DataFrame:
     """Roll a per-cell value up (or down) to ``target_resolution`` via exact H3 parent/child nesting, summed.
 
-    Self-contained (``h3ronpy`` only) equivalent of
-    ``UrbanAccessAnalyzer.h3_ops.resample(..., method="sum")``: index-based,
+    Index-based (``h3ronpy``),
     no approximation, so a value's total is identical whether it is summed
     directly at ``target_resolution`` or first assigned at a finer
     resolution and rolled up -- see :func:`build_raster_h3_mapping`.

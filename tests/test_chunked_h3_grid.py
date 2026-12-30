@@ -104,20 +104,22 @@ def test_build_h3_grid_chunked_writes_one_file_per_tile(tmp_path):
     assert all_cells == set(df["h3_cell"].to_list())
 
 
-def test_build_h3_grid_chunked_matches_unchunked_h3_ops_to_gdf(tmp_path):
+def test_build_h3_grid_chunked_matches_unchunked(tmp_path):
     """Per-tile geometry/attributes are identical to building the whole grid in one shot."""
-    h3_ops = pytest.importorskip("UrbanAccessAnalyzer").h3_ops   # optional: only needed for this cross-check
+    import geopandas as gpd
+    import h3
+    import pandas as pd
+    from shapely.geometry import Polygon
 
     tiles = _synthetic_grid()
     df = _grid_table(tiles)
 
-    reference = h3_ops.to_gdf(df, h3_column="h3_cell").set_index("h3_cell").sort_index()
+    reference = df.to_pandas().set_index("h3_cell").sort_index()
+    outlines = {c: Polygon([(x, y) for y, x in h3.cell_to_boundary(c)]) for c in reference.index}
 
     paths = build_h3_grid_chunked(
         df, str(tmp_path / "chunks"), tile_resolution=5, max_workers=1
     )
-    import geopandas as gpd
-    import pandas as pd
 
     chunked = (
         pd.concat([gpd.read_parquet(p) for p in paths])
@@ -130,9 +132,7 @@ def test_build_h3_grid_chunked_matches_unchunked_h3_ops_to_gdf(tmp_path):
         chunked["population"].to_numpy() == reference["population"].to_numpy()
     ).all()
     for cell in reference.index:
-        assert chunked.loc[cell, "geometry"].equals_exact(
-            reference.loc[cell, "geometry"], tolerance=1e-9
-        )
+        assert chunked.loc[cell, "geometry"].symmetric_difference(outlines[cell]).area < 1e-12
 
 
 def test_empty_input_returns_no_files(tmp_path):

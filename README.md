@@ -63,8 +63,6 @@ See [`docs/guide/levels.md`](docs/guide/levels.md) for the full concept guide an
 more), and [`examples/cambridge_resampling.ipynb`](examples/cambridge_resampling.ipynb)
 for a worked, narrated example.
 
-Maps: [fancymaps](https://github.com/CityScope/fancymaps).
-
 ## Tests
 
 ```bash
@@ -88,10 +86,11 @@ pre-commit install
 
 ## Use as a library
 
-All the packages of the family (geohierarchy, pycensus, pygtfshandler, urbanaccessanalyzer, transitlos) keep their downloads
-in sub-folders of one cache root, `geohierarchy.cache`: a folder set with `set_cache_root(path)`, else the environment
-variable `PTLOS_CACHE_DIR`, else a temporary folder (`<tempdir>/ptlos-cache`). Each package also has its own variable and its own `set_cache_dir(path)` that move only that package (`GEOHIERARCHY_CACHE_DIR`, `PYCENSUS_CACHE_DIR` incl. `worldpop/`, `PYGTFSHANDLER_CACHE_DIR`, `TRANSITLOS_CACHE_DIR` incl. `osm/`, `URBANACCESSANALYZER_CACHE_DIR`, `PYGEOFEATURES_CACHE_DIR`); priority: explicit argument > folder set in the program for the package > folder set in the program for all > package variable > `PTLOS_CACHE_DIR` > temporary folder. A study sets it once from its own
-configuration. Nothing is written to the current working directory. The id-mapping cache functions in
+Cache folders (`geohierarchy.cache`), the first that applies: `cache_dir` argument; `set_cache_root(path, package="mypackage")`;
+`set_cache_root(path)`; `$<PACKAGE>_CACHE_DIR`; `$GEOHIERARCHY_CACHE_ROOT`; `<tempdir>/geohierarchy-cache`. Any package can use it.
+Nothing is written to the current working directory.
+
+The id-mapping cache functions in
 `geohierarchy.spatial_cache` (`load_mapping`, `save_mapping`, `get_id_mapping`, ...) take an explicit `cache_dir`;
 pass a persistent folder to reuse mappings across runs:
 

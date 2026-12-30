@@ -32,10 +32,7 @@ def raster_to_h3(
 
     Builds an H3 cell grid covering the raster's own extent at ``resolution``
     (via :func:`~geohierarchy.utils.h3_cells`) and delegates to
-    :func:`raster_to_polygons`. This is the generic primitive
-    ``pycensus``'s WorldPop loader applies with WorldPop-specific knowledge
-    (nodata handling, AOI cropping, CRS choice) layered on top -- see
-    ``pycensus.demography.population.worldwide.worldpop.loader``.
+    :func:`raster_to_polygons`. Cropping and the CRS are the caller's.
 
     Args:
         raster_array: 2D array of pixel values.

@@ -1,11 +1,8 @@
 """Per-tile GeoParquet output for a large H3 attribute grid, never one big in-memory GeoDataFrame.
 
 Companion to :func:`geohierarchy.raster_resample.raster_to_h3_tiled` -- same
-motivation (Shanghai/Boston-scale OOM, one process holding the whole city's
-data at once), same partition-by-H3-ancestor strategy, but for a plain
-*attribute* table (population/access/census columns keyed by H3 cell id,
-e.g. `code.pipeline.read_h3_grid_table`'s output in `CS_transitLOS`) rather
-than a raster.
+motivation (one process cannot hold the whole table), same partition-by-H3-ancestor strategy, but for a plain
+*attribute* table (columns keyed by H3 cell id) rather than a raster.
 
 Unlike :func:`raster_to_h3_tiled`, this needs **no halo/buffer**: that
 function's halo exists because a raster PIXEL can straddle the true
@@ -16,13 +13,7 @@ whole H3 cell (no splitting question), and a cell's parent at any coarser
 resolution is a pure id-arithmetic fact (`h3.cell_to_parent`), not a
 geometric computation that could disagree near a boundary. Grouping rows by
 their `tile_resolution` ancestor is therefore an EXACT partition on its
-own -- every fine cell belongs to exactly one tile, full stop, matching the
-same reasoning already used (and tested) for the in-memory chunk loops in
-`CS_transitLOS.code.pipeline._chunked_h3_grid_join`/`_resample_h3_chunked`.
-The one place a real geometric halo genuinely would matter -- a street
-segment or census polygon that spans a tile boundary -- belongs to a
-DIFFERENT stage (isochrones / census join) than this module, which only
-builds hexagon geometry + writes out already-computed attributes.
+own: every fine cell belongs to exactly one tile.
 """
 
 from __future__ import annotations

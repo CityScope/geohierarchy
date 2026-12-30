@@ -4,6 +4,7 @@ headline: "One dataset, every geographic level"
 lead: "Counties, tracts, blocks, H3 cells and streets in one graph. Columns are filled at every level."
 start: getting-started/installation/
 examples: examples/cambridge_map/
+map: examples/cambridge_result.html
 art: "Cambridge covered by H3 hexagons of three sizes"
 steps:
   - title: Add levels
@@ -25,9 +26,3 @@ usage: |
   gh.add_level("tract", tract, id_col="GEOID", parent="county")
   gh["tract"]
 ---
-
-## Map
-
-Worcester County, Massachusetts: county, tracts and H3 cells by share of water.
-
-<iframe src="maps/hierarchy.html" title="geohierarchy map" style="width:100%;height:420px;border:1px solid #e6e6e6"></iframe>

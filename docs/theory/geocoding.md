@@ -7,7 +7,6 @@ Name to area and point to address, with OpenStreetMap's Nominatim ([Haklay & Web
 | point to address | `geocoding.reverse_geocode` |
 | point to country, subdivision | `geocoding.get_country_region` |
 | name to boundary | `geocoding.get_city_geometry` |
-| area holding a point | `pygeofeatures.osm.admin_boundary` |
 
 - Names are ambiguous: the first polygon answer is taken. Check it.
 - Follow the [usage policy](https://operations.osmfoundation.org/policies/nominatim/).
