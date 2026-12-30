@@ -1,7 +1,7 @@
 # Walkthrough
 
 Code and outputs on the fixtures in `tests/test_files/`. Runnable example:
-[`examples/cambridge_resampling.ipynb`](https://github.com/CityScope/geohierarchy/blob/main/examples/cambridge_resampling.ipynb).
+[`examples/cambridge_resampling/cambridge_resampling.ipynb`](https://github.com/CityScope/geohierarchy/blob/main/examples/cambridge_resampling/cambridge_resampling.ipynb).
 
 
 A `GeoHierarchy` is a graph of spatial levels (county → tract → block) that

@@ -44,12 +44,6 @@ htmlcov/
 **/block.gpkg
 **/blockgroup.gpkg
 
-# Generated tiles / rendered map output written by examples
-examples/**/tiles/
-examples/**/*.pmtiles
-examples/**/*.mbtiles
-examples/**/*_map.html
-
 # ===== Processing results are never tracked (only code) =====
 # Anything a run produces -- data, tiles, maps, caches, logs, downloaded feeds / OSM extracts, audit tables -- stays local
 # and is regenerable by re-running the code. Test fixtures under tests/ are code assets and stay trackable.
@@ -167,3 +161,6 @@ Thumbs.db
 
 # Outputs of the example notebooks: release docs-outputs (tools/docs_outputs.py)
 *_result.html
+
+# Examples: one folder each. Downloads and results stay in its data/.
+examples/*/data/*

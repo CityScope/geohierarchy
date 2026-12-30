@@ -12,7 +12,7 @@ Nothing to install: each notebook installs the package and downloads its data on
 
 | Notebook | |
 |---|---|
-| Cambridge: resampling between levels | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CityScope/geohierarchy/blob/main/examples/cambridge_resampling.ipynb) |
+| Cambridge: resampling between levels | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/CityScope/geohierarchy/blob/main/examples/cambridge_resampling/cambridge_resampling.ipynb) |
 
 Documentation and API reference: https://cityscope.github.io/geohierarchy/
 
@@ -60,7 +60,7 @@ gh["tract"]   # GeoDataFrame: geometry + every column, filled in at every level 
 
 See [`docs/guide/levels.md`](docs/guide/levels.md) for the full concept guide and API reference
 (levels, aggregation strategies, H3/raster ingestion, non-layer data, and
-more), and [`examples/cambridge_resampling.ipynb`](examples/cambridge_resampling.ipynb)
+more), and [`examples/cambridge_resampling/cambridge_resampling.ipynb`](examples/cambridge_resampling/cambridge_resampling.ipynb)
 for a worked, narrated example.
 
 ## Tests

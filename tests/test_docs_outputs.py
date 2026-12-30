@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -28,19 +29,31 @@ def test_fill_by_source():
 def test_restore(tmp_path, monkeypatch):
     """Only known files are written; a local page stays unless forced."""
     monkeypatch.setattr(docs_outputs, "ROOT", tmp_path)
-    (tmp_path / "examples").mkdir()
-    (tmp_path / "examples/n.ipynb").write_text(json.dumps({"cells": [code("a")], "metadata": {}}))
-    (tmp_path / "examples/old_result.html").write_text("local")
+    (tmp_path / "examples/n").mkdir(parents=True)
+    (tmp_path / "docs/examples").mkdir(parents=True)
+    (tmp_path / "examples/n/n.ipynb").write_text(json.dumps({"cells": [code("a")], "metadata": {}}))
+    (tmp_path / "docs/examples/old_result.html").write_text("local")
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
-        for name, text in {"examples/n.ipynb": json.dumps({"cells": [code("a", [1])], "metadata": {}}), "examples/new_result.html": "new",
-                           "examples/old_result.html": "new", "setup.py": "x", "examples/../../x_result.html": "x"}.items():
+        for name, text in {"examples/n/n.ipynb": json.dumps({"cells": [code("a", [1])], "metadata": {}}), "docs/examples/new_result.html": "new",
+                           "docs/examples/old_result.html": "new", "setup.py": "x", "docs/examples/../../../x_result.html": "x"}.items():
             info = tarfile.TarInfo(name)
             info.size = len(text)
             tar.addfile(info, io.BytesIO(text.encode()))
     docs_outputs.restore(buffer.getvalue())
-    assert docs_outputs.has_outputs(json.loads((tmp_path / "examples/n.ipynb").read_text()))
-    assert (tmp_path / "examples/new_result.html").read_text() == "new" and (tmp_path / "examples/old_result.html").read_text() == "local"
+    assert docs_outputs.has_outputs(json.loads((tmp_path / "examples/n/n.ipynb").read_text()))
+    assert (tmp_path / "docs/examples/new_result.html").read_text() == "new" and (tmp_path / "docs/examples/old_result.html").read_text() == "local"
     assert not (tmp_path / "setup.py").exists() and not (tmp_path.parent / "x_result.html").exists()
     docs_outputs.restore(buffer.getvalue(), force=True)
-    assert (tmp_path / "examples/old_result.html").read_text() == "new"
+    assert (tmp_path / "docs/examples/old_result.html").read_text() == "new"
+
+
+def test_a_notebook_ignored_by_git_is_not_uploaded(tmp_path, monkeypatch):
+    """An ignored example is private: it never goes to the release."""
+    monkeypatch.setattr(docs_outputs, "ROOT", tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    for name in ("public", "private"):
+        (tmp_path / "examples" / name).mkdir(parents=True)
+        (tmp_path / "examples" / name / f"{name}.ipynb").write_text("{}")
+    (tmp_path / "examples/private/.gitignore").write_text("*")
+    assert docs_outputs.files() == [Path("examples/public/public.ipynb")]

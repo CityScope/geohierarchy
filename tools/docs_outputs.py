@@ -28,8 +28,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TAG = "docs-outputs"
 ASSET = "docs_outputs.tar.gz"
-NOTEBOOKS = "examples/*.ipynb"
-PAGES = ("examples/*_result.html", "docs/examples/*_result.html", "docs/figures/*.html")
+NOTEBOOKS = "examples/*/*.ipynb"
+PAGES = ("docs/examples/*_result.html", "docs/figures/*.html")
 
 
 def git(*args: str) -> str:
@@ -43,8 +43,10 @@ def repository() -> str:
 
 
 def files() -> list[Path]:
-    """Local notebooks and result pages (``docs/examples`` may be a link to ``examples``: each file once)."""
+    """Local notebooks and result pages (each file once). A notebook that git ignores is private and is left out."""
     found = {p.resolve(): p for pattern in (*PAGES, NOTEBOOKS) for p in sorted(ROOT.glob(pattern)) if not p.is_symlink()}
+    public = set(git("ls-files", "-co", "--exclude-standard", "--", "*.ipynb").splitlines())
+    found = {k: p for k, p in found.items() if p.suffix != ".ipynb" or p.relative_to(ROOT).as_posix() in public}
     return sorted(p.relative_to(ROOT) for p in found)
 
 

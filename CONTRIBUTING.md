@@ -23,7 +23,7 @@
 | `geocoding.py` | places |
 | `cache.py`, `spatial_cache.py` | cache folders and stored mappings |
 | `tests/` | pytest |
-| `examples/` | notebooks (default area: Cambridge, MA); git keeps them without outputs |
+| `examples/` | one folder per example, with its notebook, script and `data/`. Downloads and results go to `data/`, which git ignores. A private example has its own `.gitignore` with `*` |
 | `docs/` | guides, theory, `gen_api.py` (API pages) |
 | `tools/check_large_files.py` | large-file check |
 | `tools/docs_outputs.py` | outputs of the notebooks and result pages, kept in the release `docs-outputs` |
@@ -136,7 +136,7 @@ Markdown in `docs/`, built with Material for MkDocs.
 | `docs/guide/` | how to do one thing per page, with code that runs |
 | `docs/theory/` | formulas, meaning of each symbol, assumptions, defaults, references (`references.md`) |
 | API reference | written by `docs/gen_api.py` from the docstrings; never by hand |
-| `examples/*.ipynb` | Colab badge, install cell, **Area**, **Parameters**, one short text per step with its table or plot, map, download; runs by default in Cambridge, Massachusetts; run it before the upload of its outputs |
+| `examples/<name>/<name>.ipynb` | Colab badge, install cell, **Area**, **Parameters**, one short text per step with its table or plot, map, download; runs by default in Cambridge, Massachusetts; run it before the upload of its outputs |
 
 Git keeps the notebooks without outputs; the outputs and result pages are in the release `docs-outputs`, which the docs are built from.
 
